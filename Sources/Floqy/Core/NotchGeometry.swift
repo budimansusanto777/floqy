@@ -1,3 +1,6 @@
+// Copyright (C) 2026 budimansusanto777
+// SPDX-License-Identifier: GPL-3.0-only
+
 import AppKit
 
 /// Computes hardware notch dimensions, mode-sized panel frames, and hit-test rects across displays.

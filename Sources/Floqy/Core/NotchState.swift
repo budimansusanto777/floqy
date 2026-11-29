@@ -1,3 +1,6 @@
+// Copyright (C) 2026 budimansusanto777
+// SPDX-License-Identifier: GPL-3.0-only
+
 import SwiftUI
 
 /// Actionable alert pills displayed just below the hardware camera notch.

@@ -66,6 +66,8 @@ cat > "${CONTENTS_DIR}/Info.plist" <<EOF
     <string>1.5.1</string>
     <key>CFBundleVersion</key>
     <string>10</string>
+    <key>NSHumanReadableCopyright</key>
+    <string>Copyright © 2026 budimansusanto777. Licensed under GPL-3.0-only.</string>
     <key>LSMinimumSystemVersion</key>
     <string>14.0</string>
     <key>LSUIElement</key>

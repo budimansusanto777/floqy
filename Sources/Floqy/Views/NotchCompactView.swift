@@ -1,3 +1,6 @@
+// Copyright (C) 2026 budimansusanto777
+// SPDX-License-Identifier: GPL-3.0-only
+
 import SwiftUI
 
 /// Compact Live Activity wings displayed on either side of the hardware camera notch.

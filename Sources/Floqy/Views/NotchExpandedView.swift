@@ -1,3 +1,6 @@
+// Copyright (C) 2026 budimansusanto777
+// SPDX-License-Identifier: GPL-3.0-only
+
 import SwiftUI
 
 /// Expanded notch hub with camera-wing tabs, Settings gear beside System, zero Close button, and 12pt concentric framing.
