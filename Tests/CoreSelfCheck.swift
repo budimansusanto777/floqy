@@ -542,6 +542,69 @@ enum CoreSelfCheck {
             isMusicPlaying: true
         )
         precondition(resolvedMem == .compact(.memory), "High RAM alert must precede Music & paused Pomodoro")
+
+        // Lightweight network status classification, pill text, alerts, and compact priority
+        precondition(NetworkLogic.classifyOnline(latencyMs: 0) == .online(latencyMs: 1), "Online latency must clamp to >= 1ms")
+        precondition(NetworkLogic.classifyOnline(latencyMs: 249) == .online(latencyMs: 249), "249ms should remain healthy")
+        precondition(NetworkLogic.classifyOnline(latencyMs: 250) == .slow(latencyMs: 250), "250ms+ should classify as slow")
+        precondition(
+            NetworkStatusSnapshot(status: .online(latencyMs: 18), interface: .wifi).pillText == "Wi-Fi · 18 ms",
+            "Online Wi-Fi pill text mismatch"
+        )
+        precondition(
+            NetworkStatusSnapshot(status: .slow(latencyMs: 340), interface: .ethernet).pillText == "LAN · 340 ms",
+            "Slow LAN pill text mismatch"
+        )
+        precondition(
+            NetworkStatusSnapshot(status: .noInternet, interface: .wifi).pillText == "No Internet",
+            "No Internet pill text mismatch"
+        )
+        precondition(
+            NetworkStatusSnapshot(status: .offline, interface: .none).pillText == "Offline",
+            "Offline pill text mismatch"
+        )
+        precondition(
+            NetworkLogic.alertForTransition(previous: nil, current: .offline, interface: .none) == nil,
+            "Initial launch status must not trigger alert"
+        )
+        precondition(
+            NetworkLogic.alertForTransition(previous: .online(latencyMs: 18), current: .slow(latencyMs: 340), interface: .wifi) == nil,
+            "High latency transition must stay quiet"
+        )
+        precondition(
+            NetworkLogic.alertForTransition(previous: .online(latencyMs: 18), current: .noInternet, interface: .wifi) == .noInternet(interface: "Wi-Fi"),
+            "Online -> NoInternet must alert"
+        )
+        precondition(
+            NetworkLogic.alertForTransition(previous: .noInternet, current: .offline, interface: .none) == nil,
+            "NoInternet -> Offline must not duplicate drop alert"
+        )
+        precondition(
+            NetworkLogic.alertForTransition(previous: .offline, current: .online(latencyMs: 22), interface: .wifi) == .backOnline(interface: "Wi-Fi", latencyMs: 22),
+            "Offline -> Online must trigger recovery alert"
+        )
+        precondition(
+            NetworkLogic.retryDelayMilliseconds(attempt: 0) == 1_500
+                && NetworkLogic.retryDelayMilliseconds(attempt: 1) == 3_500
+                && NetworkLogic.retryDelayMilliseconds(attempt: 2) == 8_000
+                && NetworkLogic.retryDelayMilliseconds(attempt: 3) == 30_000
+                && NetworkLogic.retryDelayMilliseconds(attempt: 10) == 30_000,
+            "Network retry delay schedule mismatch"
+        )
+
+        let netMusicActivities = CompactActivity.activeActivities(
+            hasMeetingHeadsUp: false,
+            pomodoroRunning: false,
+            pomodoroPaused: false,
+            showPausedPomodoroInNotch: false,
+            isNetworkDisconnected: true,
+            isMusicPlaying: true
+        )
+        let netLayout = CompactActivity.dualSlotLayout(active: netMusicActivities)
+        precondition(
+            netLayout?.left == .music && netLayout?.right == .network,
+            "Disconnected network must pair on right wing beside Music"
+        )
     }
 
     private static func checkAIActivityLogic() {

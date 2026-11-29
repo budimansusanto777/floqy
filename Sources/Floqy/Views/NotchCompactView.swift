@@ -382,6 +382,17 @@ struct NotchCompactView: View {
                     .foregroundStyle(memColor)
                     .fixedSize(horizontal: true, vertical: false)
             }
+        case .network:
+            let style = networkCompactStyle
+            HStack(spacing: 4) {
+                Image(systemName: style.icon)
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(style.color)
+                Text(style.badgeText)
+                    .font(.system(size: 10.5, weight: .semibold, design: system.network.status.isDisconnected ? .default : .monospaced))
+                    .foregroundStyle(style.color)
+                    .fixedSize(horizontal: true, vertical: false)
+            }
         }
     }
 
@@ -476,6 +487,17 @@ struct NotchCompactView: View {
                     .foregroundStyle(NotchColors.textPrimary)
                     .lineLimit(1)
             }
+        case .network:
+            let style = networkCompactStyle
+            HStack(spacing: 6) {
+                Image(systemName: style.icon)
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundStyle(style.color)
+                Text(style.wingTitle)
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(NotchColors.textPrimary)
+                    .lineLimit(1)
+            }
         }
     }
 
@@ -564,6 +586,32 @@ struct NotchCompactView: View {
             Text("\(system.snapshot.usedPercent)%")
                 .font(.system(size: 11, weight: .semibold, design: .monospaced))
                 .foregroundStyle(memColor)
+        case .network:
+            let style = networkCompactStyle
+            Text(style.badgeText)
+                .font(.system(size: 10, weight: .semibold, design: system.network.status.isDisconnected ? .default : .monospaced))
+                .foregroundStyle(style.color)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2)
+                .background(Capsule().fill(style.color.opacity(0.16)))
+        }
+    }
+
+    private var networkCompactStyle: (icon: String, color: Color, wingTitle: String, badgeText: String) {
+        let net = system.network
+        switch net.status {
+        case .online:
+            let iface = net.interface.label.isEmpty ? "Online" : net.interface.label
+            return ("wifi", NotchColors.statusHealthy, iface, net.pillText)
+        case .slow:
+            let iface = net.interface.label.isEmpty ? "Slow" : net.interface.label
+            return ("wifi", NotchColors.statusWarning, iface, net.pillText)
+        case .noInternet:
+            return ("wifi.slash", NotchColors.statusAlert, "No Internet", "No Net")
+        case .offline:
+            return ("wifi.slash", NotchColors.statusAlert, "Network Offline", "Offline")
+        case .checking:
+            return ("wifi", NotchColors.accentPrimary, "Network", "Checking…")
         }
     }
 
@@ -646,6 +694,9 @@ struct NotchAlertView: View {
                     manager.dismissActiveAlert()
                 case .pomodoroComplete, .meetingStarting:
                     manager.setMode(.expanded)
+                case .networkStatus:
+                    manager.dismissActiveAlert()
+                    manager.selectTab(.system)
                 case .cameraMirror, .updating:
                     break
                 }
@@ -956,6 +1007,25 @@ struct NotchAlertView: View {
                         .fill(tint.opacity(0.16))
                         .overlay(Circle().stroke(tint.opacity(0.35), lineWidth: 1))
                 )
+        case .networkStatus(let kind):
+            let isBackOnline: Bool = {
+                if case .backOnline = kind { return true }
+                return false
+            }()
+            let tint = isBackOnline ? NotchColors.statusHealthy : NotchColors.statusAlert
+            Image(systemName: isBackOnline ? "wifi" : "wifi.slash")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(tint)
+                .symbolEffect(.bounce, value: iconPopped)
+                .frame(width: 32, height: 32)
+                .background(
+                    RoundedRectangle(cornerRadius: 9)
+                        .fill(tint.opacity(0.16))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 9)
+                                .stroke(tint.opacity(0.35), lineWidth: 1)
+                        )
+                )
         case .chargingConnected, .cameraMirror, .updating:
             EmptyView()
         }
@@ -1041,6 +1111,38 @@ struct NotchAlertView: View {
                     .font(.system(size: 10.5))
                     .foregroundStyle(NotchColors.textSecondary)
                     .lineLimit(1)
+            }
+        case .networkStatus(let kind):
+            VStack(alignment: .leading, spacing: 2) {
+                switch kind {
+                case .offline:
+                    Text("Network Offline")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(NotchColors.textPrimary)
+                        .lineLimit(1)
+                    Text("Wi-Fi or Ethernet disconnected")
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(NotchColors.textSecondary)
+                        .lineLimit(1)
+                case .noInternet(let iface):
+                    Text("No Internet")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(NotchColors.textPrimary)
+                        .lineLimit(1)
+                    Text("\(iface) connected, no response")
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(NotchColors.textSecondary)
+                        .lineLimit(1)
+                case .backOnline(let iface, _):
+                    Text("Back Online")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(NotchColors.textPrimary)
+                        .lineLimit(1)
+                    Text("\(iface) connected")
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(NotchColors.textSecondary)
+                        .lineLimit(1)
+                }
             }
         case .chargingConnected, .cameraMirror, .updating:
             EmptyView()
@@ -1148,6 +1250,31 @@ struct NotchAlertView: View {
                 percent: batteryPercent,
                 tint: isCritical ? NotchColors.statusAlert : NotchColors.statusWarning
             )
+        case .networkStatus(let kind):
+            switch kind {
+            case .offline:
+                Text("Down")
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundStyle(NotchColors.statusAlert)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3.5)
+                    .background(Capsule().fill(NotchColors.statusAlert.opacity(0.16)))
+            case .noInternet:
+                Text("No Net")
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundStyle(NotchColors.statusAlert)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3.5)
+                    .background(Capsule().fill(NotchColors.statusAlert.opacity(0.16)))
+            case .backOnline(_, let latencyMs):
+                Text("\(latencyMs) ms")
+                    .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
+                    .monospacedDigit()
+                    .foregroundStyle(NotchColors.statusHealthy)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3.5)
+                    .background(Capsule().fill(NotchColors.statusHealthy.opacity(0.14)))
+            }
         case .chargingConnected, .cameraMirror, .updating:
             EmptyView()
         }

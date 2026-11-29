@@ -5,6 +5,7 @@ import AppKit
 import Combine
 import Darwin
 import Foundation
+import Network
 
 /// Monitors kernel memory pressure, top RAM processes, and active local dev ports.
 @MainActor
@@ -14,8 +15,10 @@ final class SystemMonitorService: ObservableObject {
     @Published private(set) var localPorts: [LocalDevPort] = []
     @Published private(set) var isPurging: Bool = false
     @Published private(set) var statusMessage: String?
+    @Published private(set) var network: NetworkStatusSnapshot = .initial
 
     var onStateChanged: (() -> Void)?
+    var onNetworkAlert: ((NetworkAlertKind) -> Void)?
 
     private var memoryTimer: Timer?
     private var processTimer: Timer?
@@ -23,10 +26,19 @@ final class SystemMonitorService: ObservableObject {
     private var isSystemTabVisible = false
     private var isDisplayAsleep = false
     private var lastAlertThresholdActive = false
+    private var pathMonitor: NWPathMonitor?
+    private let pathMonitorQueue = DispatchQueue(label: "com.floqy.system.network", qos: .utility)
+    private var lastSettledNetworkStatus: NetworkConnectionStatus?
+    private var lastNotifiedNetworkDisconnected = false
+    private var currentPathSatisfied = false
+    private var currentPathInterface: NetworkInterfaceKind = .none
+    private var networkProbeTask: Task<Void, Never>?
+    private var lastNetworkProbeAt: Date?
 
     func start() {
         stop()
         refreshMemory()
+        startNetworkMonitor()
         if !isDisplayAsleep {
             startMemoryTimer()
         }
@@ -37,6 +49,12 @@ final class SystemMonitorService: ObservableObject {
         memoryTimer = nil
         processTimer?.invalidate()
         processTimer = nil
+        networkProbeTask?.cancel()
+        networkProbeTask = nil
+        pathMonitor?.cancel()
+        pathMonitor = nil
+        lastSettledNetworkStatus = nil
+        lastNotifiedNetworkDisconnected = false
     }
 
     func setDisplayAsleep(_ asleep: Bool) {
@@ -47,11 +65,18 @@ final class SystemMonitorService: ObservableObject {
             memoryTimer = nil
             processTimer?.invalidate()
             processTimer = nil
+            networkProbeTask?.cancel()
+            networkProbeTask = nil
         } else {
             refreshMemory()
             startMemoryTimer()
             if isSystemTabVisible {
                 startProcessTimer()
+            }
+            if currentPathSatisfied {
+                refreshNetworkStatus(force: false)
+            } else {
+                applyNetworkStatus(.offline, interface: .none)
             }
         }
     }
@@ -63,6 +88,7 @@ final class SystemMonitorService: ObservableObject {
         processTimer = nil
 
         guard visible, !isDisplayAsleep else { return }
+        refreshNetworkStatus(force: false)
         startProcessTimer()
     }
 
@@ -194,6 +220,156 @@ final class SystemMonitorService: ObservableObject {
         }
         statusMessage = message
         return message
+    }
+
+    func refreshNetworkStatus(force: Bool = true) {
+        guard currentPathSatisfied else {
+            networkProbeTask?.cancel()
+            networkProbeTask = nil
+            applyNetworkStatus(.offline, interface: .none)
+            return
+        }
+        if !force,
+           let lastProbe = lastNetworkProbeAt,
+           Date().timeIntervalSince(lastProbe) < 10,
+           network.status != .checking {
+            return
+        }
+        if force {
+            network = NetworkStatusSnapshot(status: .checking, interface: currentPathInterface)
+        }
+        probeInternetReachability(interface: currentPathInterface, debounceMs: 0)
+    }
+
+    // MARK: - Network Monitor & Lightweight Probe
+
+    private func startNetworkMonitor() {
+        let monitor = NWPathMonitor()
+        monitor.pathUpdateHandler = { [weak self] path in
+            let satisfied = path.status == .satisfied
+            let iface = Self.interfaceKind(for: path)
+            Task { @MainActor [weak self] in
+                self?.handlePathUpdate(satisfied: satisfied, interface: iface)
+            }
+        }
+        pathMonitor = monitor
+        monitor.start(queue: pathMonitorQueue)
+    }
+
+    private func handlePathUpdate(satisfied: Bool, interface: NetworkInterfaceKind) {
+        currentPathSatisfied = satisfied
+        currentPathInterface = interface
+
+        guard !isDisplayAsleep else { return }
+
+        guard satisfied else {
+            networkProbeTask?.cancel()
+            networkProbeTask = nil
+            applyNetworkStatus(.offline, interface: .none)
+            return
+        }
+
+        probeInternetReachability(interface: interface, debounceMs: 500)
+    }
+
+    private func probeInternetReachability(interface: NetworkInterfaceKind, debounceMs: Int) {
+        networkProbeTask?.cancel()
+        let deferNoInternetUntilRetry = lastSettledNetworkStatus == .offline
+        networkProbeTask = Task { [weak self] in
+            if debounceMs > 0 {
+                try? await Task.sleep(for: .milliseconds(debounceMs))
+                guard !Task.isCancelled else { return }
+            }
+
+            var attempt = 0
+            while !Task.isCancelled {
+                guard let self, self.currentPathSatisfied, !self.isDisplayAsleep else { return }
+
+                let status: NetworkConnectionStatus
+                if let primaryMs = await Self.probeEndpoint(NetworkLogic.probeURL, timeout: 4.0) {
+                    status = NetworkLogic.classifyOnline(latencyMs: primaryMs)
+                } else if !Task.isCancelled,
+                          let fallbackMs = await Self.probeEndpoint(NetworkLogic.fallbackProbeURL, timeout: 3.5) {
+                    status = NetworkLogic.classifyOnline(latencyMs: fallbackMs)
+                } else {
+                    status = .noInternet
+                }
+
+                guard !Task.isCancelled else { return }
+                self.lastNetworkProbeAt = Date()
+
+                if status != .noInternet {
+                    self.networkProbeTask = nil
+                    self.applyNetworkStatus(status, interface: interface)
+                    return
+                }
+
+                if !(deferNoInternetUntilRetry && attempt == 0) {
+                    self.applyNetworkStatus(.noInternet, interface: interface)
+                }
+
+                let delayMs = NetworkLogic.retryDelayMilliseconds(attempt: attempt)
+                try? await Task.sleep(for: .milliseconds(delayMs))
+                attempt += 1
+            }
+        }
+    }
+
+    private func applyNetworkStatus(_ status: NetworkConnectionStatus, interface: NetworkInterfaceKind) {
+        let alert = NetworkLogic.alertForTransition(
+            previous: lastSettledNetworkStatus,
+            current: status,
+            interface: interface
+        )
+        network = NetworkStatusSnapshot(status: status, interface: interface)
+        if status != .checking {
+            lastSettledNetworkStatus = status
+            if status.isDisconnected != lastNotifiedNetworkDisconnected {
+                lastNotifiedNetworkDisconnected = status.isDisconnected
+                onStateChanged?()
+            }
+        }
+        if let alert {
+            onNetworkAlert?(alert)
+        }
+    }
+
+    private nonisolated static func interfaceKind(for path: NWPath) -> NetworkInterfaceKind {
+        guard path.status == .satisfied else { return .none }
+        if path.usesInterfaceType(.wiredEthernet) {
+            return .ethernet
+        }
+        if path.usesInterfaceType(.wifi) {
+            return path.isExpensive ? .hotspot : .wifi
+        }
+        if path.usesInterfaceType(.cellular) {
+            return .hotspot
+        }
+        return .other
+    }
+
+    private nonisolated static func probeEndpoint(_ url: URL, timeout: TimeInterval) async -> Int? {
+        var request = URLRequest(
+            url: url,
+            cachePolicy: .reloadIgnoringLocalCacheData,
+            timeoutInterval: timeout
+        )
+        request.httpMethod = "HEAD"
+
+        let session = URLSession(configuration: .ephemeral)
+        defer { session.finishTasksAndInvalidate() }
+
+        let started = CFAbsoluteTimeGetCurrent()
+        do {
+            let (_, response) = try await session.data(for: request)
+            guard let http = response as? HTTPURLResponse, http.statusCode < 500 else {
+                return nil
+            }
+            let elapsedMs = Int(((CFAbsoluteTimeGetCurrent() - started) * 1000.0).rounded())
+            return max(1, elapsedMs)
+        } catch {
+            return nil
+        }
     }
 
     // MARK: - Kernel & Process Helpers

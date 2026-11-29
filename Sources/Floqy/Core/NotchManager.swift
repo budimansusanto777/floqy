@@ -322,6 +322,9 @@ final class NotchManager: ObservableObject {
         system.onStateChanged = { [weak self] in
             self?.syncCollapsedMode()
         }
+        system.onNetworkAlert = { [weak self] kind in
+            self?.triggerNetworkAlert(kind)
+        }
 
         ai.onStateChanged = { [weak self] in
             self?.syncCollapsedMode()
@@ -575,6 +578,7 @@ final class NotchManager: ObservableObject {
             showPausedPomodoroInNotch: showPausedPomodoroInNotch,
             hasActiveAIWork: ai.workingAgent != nil,
             isMemoryAlertActive: isMemoryAlert,
+            isNetworkDisconnected: system.network.status.isDisconnected,
             isMusicPlaying: music.track?.isPlaying == true
         )
         if activeCompactActivities != activeList {
@@ -654,6 +658,26 @@ final class NotchManager: ObservableObject {
         scheduleAlertAutoDismiss(after: 5.0)
         if mode.isExpanded {
             showToast(event.succeeded ? "\(event.command) finished" : "\(event.command) failed")
+        }
+        syncCollapsedMode()
+    }
+
+    func triggerNetworkAlert(_ kind: NetworkAlertKind) {
+        guard !isQuietModeActive else { return }
+        if case .cameraMirror = activeAlert { return }
+        if case .updating = activeAlert { return }
+
+        activeAlert = .networkStatus(kind)
+        scheduleAlertAutoDismiss(after: 3.0)
+        if mode.isExpanded {
+            switch kind {
+            case .offline:
+                showToast("Network Offline")
+            case .noInternet:
+                showToast("No Internet")
+            case .backOnline(_, let latencyMs):
+                showToast("Back Online · \(latencyMs) ms")
+            }
         }
         syncCollapsedMode()
     }

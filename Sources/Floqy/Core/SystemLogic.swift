@@ -536,3 +536,113 @@ enum ShortcutLogic {
         103: "F11", 109: "F10", 111: "F12", 118: "F4", 120: "F2", 122: "F1"
     ]
 }
+
+enum NetworkInterfaceKind: String, Equatable, Hashable {
+    case wifi
+    case ethernet
+    case hotspot
+    case other
+    case none
+
+    var label: String {
+        switch self {
+        case .wifi: return "Wi-Fi"
+        case .ethernet: return "LAN"
+        case .hotspot: return "Hotspot"
+        case .other: return "Network"
+        case .none: return ""
+        }
+    }
+}
+
+enum NetworkConnectionStatus: Equatable, Hashable {
+    case online(latencyMs: Int)
+    case slow(latencyMs: Int)
+    case noInternet
+    case offline
+    case checking
+
+    var isDisconnected: Bool {
+        switch self {
+        case .noInternet, .offline:
+            return true
+        case .online, .slow, .checking:
+            return false
+        }
+    }
+
+    var compactLabel: String {
+        switch self {
+        case .noInternet: return "No Net"
+        case .offline: return "Offline"
+        case .online, .slow, .checking: return ""
+        }
+    }
+}
+
+struct NetworkStatusSnapshot: Equatable, Hashable {
+    let status: NetworkConnectionStatus
+    let interface: NetworkInterfaceKind
+
+    static let initial = NetworkStatusSnapshot(status: .checking, interface: .none)
+
+    var pillText: String {
+        let ifacePrefix = interface.label.isEmpty ? "" : "\(interface.label) · "
+        switch status {
+        case .online(let latencyMs), .slow(let latencyMs):
+            return "\(ifacePrefix)\(latencyMs) ms"
+        case .noInternet:
+            return "No Internet"
+        case .offline:
+            return "Offline"
+        case .checking:
+            return "Checking…"
+        }
+    }
+}
+
+enum NetworkAlertKind: Equatable, Hashable {
+    case offline
+    case noInternet(interface: String)
+    case backOnline(interface: String, latencyMs: Int)
+}
+
+/// Pure reachability classification and drop/recovery alert transition helpers.
+enum NetworkLogic {
+    static let highLatencyThresholdMs = 250
+    static let probeURL = URL(string: "https://captive.apple.com/hotspot-detect.html")!
+    static let fallbackProbeURL = URL(string: "https://1.1.1.1/cdn-cgi/trace")!
+
+    static func classifyOnline(latencyMs: Int) -> NetworkConnectionStatus {
+        let clamped = max(1, latencyMs)
+        return clamped >= highLatencyThresholdMs ? .slow(latencyMs: clamped) : .online(latencyMs: clamped)
+    }
+
+    static func retryDelayMilliseconds(attempt: Int) -> Int {
+        switch max(0, attempt) {
+        case 0: return 1_500
+        case 1: return 3_500
+        case 2: return 8_000
+        default: return 30_000
+        }
+    }
+
+    static func alertForTransition(
+        previous: NetworkConnectionStatus?,
+        current: NetworkConnectionStatus,
+        interface: NetworkInterfaceKind
+    ) -> NetworkAlertKind? {
+        guard let previous, previous != .checking, current != .checking else { return nil }
+        switch (previous, current) {
+        case (.online, .offline), (.slow, .offline):
+            return .offline
+        case (.online, .noInternet), (.slow, .noInternet):
+            return .noInternet(interface: interface.label.isEmpty ? "Wi-Fi" : interface.label)
+        case (.offline, .online(let ms)), (.offline, .slow(let ms)),
+             (.noInternet, .online(let ms)), (.noInternet, .slow(let ms)):
+            return .backOnline(interface: interface.label.isEmpty ? "Network" : interface.label, latencyMs: ms)
+        default:
+            return nil
+        }
+    }
+}

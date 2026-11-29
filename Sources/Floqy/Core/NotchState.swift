@@ -15,6 +15,7 @@ enum NotchAlert: Equatable, Hashable {
     case chargingConnected(batteryPercent: Int, etaText: String?)
     case lowBattery(percentage: Int, isCritical: Bool)
     case headphoneLowBattery(name: String, batteryPercent: Int, isAirPods: Bool, isCritical: Bool)
+    case networkStatus(NetworkAlertKind)
 }
 
 /// Represents the four visual states of the Floqy notch window.
@@ -47,6 +48,7 @@ enum NotchMode: Equatable, Hashable {
         showPausedPomodoroInNotch: Bool,
         hasActiveAIWork: Bool = false,
         isMemoryAlertActive: Bool = false,
+        isNetworkDisconnected: Bool = false,
         isMusicPlaying: Bool
     ) -> NotchMode {
         if let activeAlert {
@@ -59,6 +61,7 @@ enum NotchMode: Equatable, Hashable {
             showPausedPomodoroInNotch: showPausedPomodoroInNotch,
             hasActiveAIWork: hasActiveAIWork,
             isMemoryAlertActive: isMemoryAlertActive,
+            isNetworkDisconnected: isNetworkDisconnected,
             isMusicPlaying: isMusicPlaying
         )
         if let primary = active.first {
@@ -84,6 +87,7 @@ enum CompactActivity: String, CaseIterable, Identifiable, Hashable {
     case pomodoro
     case ai
     case memory
+    case network
 
     var id: String { rawValue }
 
@@ -94,6 +98,7 @@ enum CompactActivity: String, CaseIterable, Identifiable, Hashable {
         case .pomodoro: return "Pomodoro"
         case .ai: return "AI Agent"
         case .memory: return "Memory"
+        case .network: return "Network"
         }
     }
 
@@ -102,7 +107,7 @@ enum CompactActivity: String, CaseIterable, Identifiable, Hashable {
         case .music, .meeting: return .home
         case .pomodoro: return .notes
         case .ai: return .ai
-        case .memory: return .system
+        case .memory, .network: return .system
         }
     }
 
@@ -113,6 +118,7 @@ enum CompactActivity: String, CaseIterable, Identifiable, Hashable {
         showPausedPomodoroInNotch: Bool,
         hasActiveAIWork: Bool = false,
         isMemoryAlertActive: Bool = false,
+        isNetworkDisconnected: Bool = false,
         isMusicPlaying: Bool
     ) -> [CompactActivity] {
         var result: [CompactActivity] = []
@@ -120,6 +126,7 @@ enum CompactActivity: String, CaseIterable, Identifiable, Hashable {
         if pomodoroRunning { result.append(.pomodoro) }
         if hasActiveAIWork { result.append(.ai) }
         if isMemoryAlertActive { result.append(.memory) }
+        if isNetworkDisconnected { result.append(.network) }
         if isMusicPlaying { result.append(.music) }
         if !pomodoroRunning && pomodoroPaused && showPausedPomodoroInNotch {
             result.append(.pomodoro)

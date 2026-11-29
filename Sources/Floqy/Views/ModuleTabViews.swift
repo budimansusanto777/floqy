@@ -78,12 +78,14 @@ struct HomeTabView: View {
                         manager.selectTab(.notes)
                     }
                     wingTile(
-                        title: "RAM \(system.snapshot.usedPercent)%",
-                        icon: "cpu",
+                        title: "\(system.snapshot.usedPercent)%",
+                        icon: "memorychip",
                         color: systemPressureColor(system.snapshot.pressureLevel)
                     ) {
                         manager.selectTab(.system)
                     }
+                    .accessibilityLabel("Memory \(system.snapshot.usedPercent) percent")
+                    .help("Memory \(system.snapshot.usedPercent)%")
                     mirrorTile
                 }
                 .frame(height: 38)
@@ -845,11 +847,12 @@ struct HomeTabView: View {
                     .foregroundStyle(color)
                 Text(title)
                     .font(.system(size: 11, weight: .medium))
+                    .monospacedDigit()
                     .foregroundStyle(NotchColors.textPrimary)
                     .lineLimit(1)
-                    .minimumScaleFactor(0.88)
+                    .minimumScaleFactor(0.82)
             }
-            .padding(.horizontal, 6)
+            .padding(.horizontal, 5)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(
                 RoundedRectangle(cornerRadius: 10)
@@ -2418,17 +2421,36 @@ struct SystemTabView: View {
     }
 
     private var devAndPortsCard: some View {
-        NotchCard {
+        let netSnapshot = system.network
+        let netColor = networkStatusColor(netSnapshot.status)
+
+        return NotchCard {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 6) {
-                    Label("Local Ports", systemImage: "network")
+                    Label("Network", systemImage: "network")
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(NotchColors.textPrimary)
+
+                    HStack(spacing: 5) {
+                        Circle()
+                            .fill(netColor)
+                            .frame(width: 6, height: 6)
+                        Text(netSnapshot.pillText)
+                            .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                            .monospacedDigit()
+                            .foregroundStyle(netColor)
+                            .lineLimit(1)
+                    }
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 2)
+                    .background(Capsule().fill(netColor.opacity(0.16)))
+                    .fixedSize(horizontal: true, vertical: false)
 
                     Spacer(minLength: 4)
 
                     Button {
                         system.refreshProcessesAndPorts()
+                        system.refreshNetworkStatus(force: true)
                     } label: {
                         Image(systemName: "arrow.clockwise")
                             .font(.system(size: 9.5, weight: .semibold))
@@ -2436,13 +2458,19 @@ struct SystemTabView: View {
                             .frame(width: 20, height: 20)
                     }
                     .buttonStyle(NotchInteractiveButtonStyle(cornerRadius: 5))
-                    .accessibilityLabel("Refresh ports and processes")
+                    .disabled(netSnapshot.status == .checking)
+                    .accessibilityLabel("Refresh network and local ports")
+                    .help("Refresh network and local ports")
                 }
 
                 Divider().overlay(NotchColors.cardBorder)
 
+                Text("Local Ports")
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(NotchColors.textSecondary)
+
                 if system.localPorts.isEmpty {
-                    Text("No active local dev ports.")
+                    Text("No local dev ports listening.")
                         .font(.system(size: 10.5))
                         .foregroundStyle(NotchColors.textSecondary)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
@@ -2501,6 +2529,15 @@ struct SystemTabView: View {
         case .nominal: return NotchColors.statusHealthy
         case .warning: return NotchColors.statusWarning
         case .critical: return NotchColors.statusAlert
+        }
+    }
+
+    private func networkStatusColor(_ status: NetworkConnectionStatus) -> Color {
+        switch status {
+        case .online: return NotchColors.statusHealthy
+        case .slow: return NotchColors.statusWarning
+        case .noInternet, .offline: return NotchColors.statusAlert
+        case .checking: return NotchColors.accentPrimary
         }
     }
 }
