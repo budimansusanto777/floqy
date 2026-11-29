@@ -310,6 +310,22 @@ enum CoreSelfCheck {
         precondition(ObsidianLogic.safeTargetURL(vaultURL: vault, relativePath: "Daily/2026-11-25.md") != nil, "Valid vault path rejected")
         precondition(ObsidianLogic.safeTargetURL(vaultURL: vault, relativePath: "../../etc/passwd") == nil, "Path traversal must be blocked")
 
+        let fmObsidian = FileManager.default
+        let symlinkRoot = fmObsidian.temporaryDirectory.appendingPathComponent("FloqyObsidianTest-\(UUID().uuidString)", isDirectory: true)
+        let realVault = symlinkRoot.appendingPathComponent("Vault", isDirectory: true)
+        let outsideFile = symlinkRoot.appendingPathComponent("secret.md")
+        try? fmObsidian.createDirectory(at: realVault.appendingPathComponent("Daily"), withIntermediateDirectories: true)
+        try? Data("outside".utf8).write(to: outsideFile)
+        try? fmObsidian.createSymbolicLink(
+            atPath: realVault.appendingPathComponent("Inbox.md").path,
+            withDestinationPath: outsideFile.path
+        )
+        precondition(
+            ObsidianLogic.safeTargetURL(vaultURL: realVault, relativePath: "Inbox.md") == nil,
+            "Symlink escaping vault must be rejected"
+        )
+        try? fmObsidian.removeItem(at: symlinkRoot)
+
         // Clipboard classification & filtering
         precondition(ClipboardLogic.shouldIgnorePasteboardTypes(["org.nspasteboard.ConcealedType", "public.utf8-plain-text"]), "Concealed pasteboard type must be ignored")
         precondition(ClipboardLogic.shouldIgnorePasteboardTypes(["org.nspasteboard.TransientType"]), "Transient pasteboard type must be ignored")
@@ -503,11 +519,18 @@ enum CoreSelfCheck {
         cephem
         n*:55100
         """
-        let ports = SystemLogic.parseListeningPorts(lsofOutput: sampleLsof, limit: 10)
-        precondition(ports.count == 3, "Duplicate and ephemeral ports must be filtered: got \(ports.count)")
+        let ports = SystemLogic.parseListeningPorts(lsofOutput: sampleLsof + "\np106\ncFinder\nn*:3030\n", limit: 10)
+        precondition(ports.count == 3, "Duplicate, ephemeral, and protected ports must be filtered: got \(ports.count)")
         precondition(ports[0].port == 3000 && ports[0].isHTTP, "Preferred dev port ordering/HTTP flag mismatch")
         precondition(ports[1].port == 5432 && !ports[1].isHTTP, "Postgres port should not be flagged HTTP")
         precondition(ports[2].port == 9099, "Fallback ascending port mismatch")
+
+        precondition(
+            MusicLogic.isTrustedArtworkURL(URL(string: "https://i.scdn.co/image/ab67616d0000b273")!)
+                && !MusicLogic.isTrustedArtworkURL(URL(string: "file:///etc/passwd")!)
+                && !MusicLogic.isTrustedArtworkURL(URL(string: "http://127.0.0.1:8080/art.png")!),
+            "Music artwork URL trust validation failed"
+        )
 
         let resolvedMem = NotchMode.resolvedCollapsedMode(
             activeAlert: nil,
@@ -600,6 +623,17 @@ enum CoreSelfCheck {
         """
         let summary = AIActivityLogic.parseClaudeJSONLUsage(jsonlContent: sampleJSONL, since: now)
         precondition(summary.inputTokens == 1000 && summary.outputTokens == 200 && summary.totalTokens == 1600, "Claude JSONL usage parse mismatch")
+
+        let streamFile = FileManager.default.temporaryDirectory.appendingPathComponent("floqy-stream-\(UUID().uuidString).jsonl")
+        defer { try? FileManager.default.removeItem(at: streamFile) }
+        let hugePad = String(repeating: "x", count: 400)
+        let streamPayload = sampleJSONL + "\n{\"timestamp\":\"\(recentTS)\",\"blob\":\"\(hugePad)\"}\n{\"timestamp\":\"\(recentTS)\",\"message\":{\"model\":\"claude-haiku\",\"usage\":{\"input_tokens\":50,\"output_tokens\":25}}}"
+        try? Data(streamPayload.utf8).write(to: streamFile)
+        let streamedSummary = AIActivityLogic.parseClaudeJSONLUsage(fileURL: streamFile, since: now, chunkSize: 17, maxLineBytes: 300)
+        precondition(
+            streamedSummary.inputTokens == 1050 && streamedSummary.outputTokens == 225 && streamedSummary.totalTokens == 1675,
+            "Streaming Claude JSONL across 17-byte chunks mismatch: got \(streamedSummary.totalTokens)"
+        )
         precondition(summary.estimatedCostUSD > 0, "Claude JSONL cost must be positive")
 
         // Priority with active AI work
@@ -879,6 +913,27 @@ enum CoreSelfCheck {
         precondition(UpdateLogic.validateStagedAppBundle(at: stagedApp), "Valid staged bundle must pass validation")
         precondition(!UpdateLogic.validateStagedAppBundle(at: stagedApp, expectedBundleID: "com.other.app"), "Mismatched bundle ID must fail validation")
 
+        let evilBundle = tempRoot.appendingPathComponent("Evil.app", isDirectory: true)
+        try? fm.createDirectory(at: evilBundle.appendingPathComponent("Contents/MacOS"), withIntermediateDirectories: true)
+        let evilPlist: [String: Any] = [
+            "CFBundleIdentifier": "com.budimansusanto777.floqy",
+            "CFBundleExecutable": "../../../../bin/sh"
+        ]
+        if let evilData = try? PropertyListSerialization.data(fromPropertyList: evilPlist, format: .xml, options: 0) {
+            try? evilData.write(to: evilBundle.appendingPathComponent("Contents/Info.plist"))
+        }
+        precondition(!UpdateLogic.validateStagedAppBundle(at: evilBundle), "Path traversal CFBundleExecutable must fail validation")
+        precondition(
+            UpdateLogic.isTrustedGitHubURL(URL(string: "https://github.com/budimansusanto777/floqy/releases/tag/v1.4.1")!)
+                && !UpdateLogic.isTrustedGitHubURL(URL(string: "https://github.com/attacker/floqy/releases/download/v9/evil.dmg")!),
+            "Updater must allow only this repository"
+        )
+        precondition(
+            UpdateLogic.isTrustedDownloadRedirectURL(URL(string: "https://objects.githubusercontent.com/github-production-release-asset/123")!)
+                && !UpdateLogic.isTrustedDownloadRedirectURL(URL(string: "https://evil.example.com/Floqy.dmg")!),
+            "Updater redirect validation failed"
+        )
+
         let updateAlertSize = NotchGeometry(screen: nil).shellSize(for: .alert(.updating(version: "1.3.0")))
         precondition(updateAlertSize.width == 396 && updateAlertSize.height >= 80, "Update alert shell dimensions mismatch")
     }
@@ -1024,6 +1079,118 @@ enum CoreSelfCheck {
 
         let escaped = TerminalSessionLogic.escapeAppleScriptString("API \"v2\"\\n\nline")
         precondition(escaped == "API \\\"v2\\\"\\\\n line", "AppleScript escaping mismatch: \(escaped)")
+
+        let termURL = URL(string: "floqy://terminal?cmd=swift%20build&status=0&duration=24&app=Apple_Terminal")!
+        let parsedTerm = TerminalSessionLogic.parseTerminalURL(termURL, expectedToken: "abc123")
+        precondition(parsedTerm == nil, "Terminal URL missing required token must be rejected")
+        let authedTermURL = URL(string: "floqy://terminal?cmd=swift%20build&status=0&duration=24&app=Apple_Terminal&token=abc123")!
+        let parsedAuthedTerm = TerminalSessionLogic.parseTerminalURL(authedTermURL, expectedToken: "abc123")
+        precondition(
+            parsedAuthedTerm == TerminalCommandEvent(command: "swift build", exitCode: 0, durationSeconds: 24, appName: "Apple_Terminal")
+                && parsedAuthedTerm?.succeeded == true,
+            "Terminal URL parsing with valid token mismatch"
+        )
+        let failTerm = TerminalSessionLogic.parseTerminalURL(URL(string: "floqy://terminal?cmd=pytest&status=1&duration=18")!)
+        precondition(failTerm?.succeeded == false && failTerm?.exitCode == 1, "Failed terminal command mismatch")
+        precondition(TerminalSessionLogic.parseTerminalURL(URL(string: "floqy://terminal?cmd=&duration=20")!) == nil, "Empty terminal command must be ignored")
+
+        precondition(
+            AIActivityLogic.parseIncomingURL(URL(string: "floqy://ai?agent=antigravity&state=done")!, expectedToken: "tok123") == nil
+                && AIActivityLogic.parseIncomingURL(URL(string: "floqy://ai?agent=antigravity&state=done&token=tok123")!, expectedToken: "tok123") != nil,
+            "AI incoming URL token check failed"
+        )
+
+        let baseRC = "export PATH=\"$HOME/bin:$PATH\""
+        let installedOnce = TerminalSessionLogic.installZshHook(in: baseRC, token: "abc123")
+        precondition(TerminalSessionLogic.isZshHookInstalled(in: installedOnce), "Zsh hook must detect as installed")
+        let installedTwice = TerminalSessionLogic.installZshHook(in: installedOnce, token: "abc123")
+        precondition(installedTwice == installedOnce, "Zsh hook install must be idempotent")
+        let removedRC = TerminalSessionLogic.removeZshHook(from: installedTwice)
+        precondition(removedRC == baseRC + "\n" && !TerminalSessionLogic.isZshHookInstalled(in: removedRC), "Zsh hook removal must restore original .zshrc")
+
+        let syntaxCheck = Process()
+        syntaxCheck.executableURL = URL(fileURLWithPath: "/bin/zsh")
+        syntaxCheck.arguments = ["-n", "-c", TerminalSessionLogic.zshHookSnippet(token: "abc123")]
+        try? syntaxCheck.run()
+        syntaxCheck.waitUntilExit()
+        precondition(syntaxCheck.terminationStatus == 0, "Generated zsh hook snippet failed zsh -n syntax check")
+
+        let encodeProbe = """
+        \(TerminalSessionLogic.zshHookSnippet(token: "abc123"))
+        REPLY=""
+        _floqy_urlencode 'git commit -m "fix [1] & 100%"'
+        printf '%s' "$REPLY"
+        """
+        let encodeProc = Process()
+        encodeProc.executableURL = URL(fileURLWithPath: "/bin/zsh")
+        encodeProc.arguments = ["-c", encodeProbe]
+        let encodePipe = Pipe()
+        encodeProc.standardOutput = encodePipe
+        try? encodeProc.run()
+        let encodedOut = String(data: encodePipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+        encodeProc.waitUntilExit()
+        precondition(
+            encodedOut == "git%20commit%20-m%20%22fix%20%5B1%5D%20%26%20100%25%22",
+            "Zsh urlencode check failed: \(encodedOut)"
+        )
+
+        let defaultShots = ScreenshotCatchLogic.screenshotDirectory(
+            screencaptureLocation: nil,
+            homeDirectory: URL(fileURLWithPath: "/Users/tester", isDirectory: true)
+        )
+        precondition(defaultShots.path == "/Users/tester/Desktop", "Default screenshot dir mismatch")
+        let customShots = ScreenshotCatchLogic.screenshotDirectory(
+            screencaptureLocation: "~/Pictures/Shots",
+            homeDirectory: URL(fileURLWithPath: "/Users/tester", isDirectory: true)
+        )
+        precondition(customShots.lastPathComponent == "Shots", "Custom screenshot dir mismatch")
+        precondition(ScreenshotCatchLogic.isCandidateScreenshotFilename("Screenshot 2026-11-29 at 13.05.11.png"), "EN screenshot must match")
+        precondition(ScreenshotCatchLogic.isCandidateScreenshotFilename("Tangkapan Layar 2026-11-29 pukul 13.05.11.png"), "ID screenshot must match")
+        precondition(ScreenshotCatchLogic.isCandidateScreenshotFilename("Screen Recording 2026-11-29 at 13.05.11.mov"), "Recording must match")
+        precondition(!ScreenshotCatchLogic.isCandidateScreenshotFilename(".Screenshot 2026-11-29 at 13.05.11.png"), "Hidden temp screenshot must be ignored")
+        precondition(!ScreenshotCatchLogic.isCandidateScreenshotFilename("random-photo.png"), "Random image must be ignored")
+
+        let screenRect = CGRect(x: 0, y: 0, width: 1512, height: 982)
+        precondition(
+            !DisplayQuietLogic.isFullscreenOrScreenSharing(
+                frontmostWindowBounds: [CGRect(x: 40, y: 38, width: 1200, height: 900)],
+                hasMenuBarOnScreen: true,
+                screenFrame: screenRect,
+                notchHeight: 38,
+                activeWindowOwners: ["Window Server", "Safari"]
+            ),
+            "Normal desktop window must not trigger quiet mode"
+        )
+        precondition(
+            DisplayQuietLogic.isFullscreenOrScreenSharing(
+                frontmostWindowBounds: [screenRect],
+                hasMenuBarOnScreen: false,
+                screenFrame: screenRect,
+                notchHeight: 38,
+                activeWindowOwners: ["Safari"]
+            ),
+            "Fullscreen window must trigger quiet mode"
+        )
+        precondition(
+            DisplayQuietLogic.isFullscreenOrScreenSharing(
+                frontmostWindowBounds: [CGRect(x: 0, y: 38, width: 1512, height: 944)],
+                hasMenuBarOnScreen: false,
+                screenFrame: screenRect,
+                notchHeight: 38,
+                activeWindowOwners: ["QuickTime Player"]
+            ),
+            "Notched fullscreen without menu bar must trigger quiet mode"
+        )
+        precondition(
+            DisplayQuietLogic.isFullscreenOrScreenSharing(
+                frontmostWindowBounds: [],
+                hasMenuBarOnScreen: true,
+                screenFrame: screenRect,
+                notchHeight: 38,
+                activeWindowOwners: ["ScreenSharingAgent", "Finder"]
+            ),
+            "ScreenSharingAgent must trigger quiet mode"
+        )
     }
 }
 

@@ -154,6 +154,7 @@ enum UpdateInstaller {
           rm -rf "$backup" "$workdir"
           exec open -n "$target"
         else
+          rm -rf "$target"
           mv "$backup" "$target" 2>/dev/null || true
           rm -rf "$workdir"
           exit 1
@@ -262,6 +263,20 @@ private final class DMGDownloadDelegate: NSObject, URLSessionDownloadDelegate, @
         lock.unlock()
         activeTask?.cancel()
         activeSession?.invalidateAndCancel()
+    }
+
+    func urlSession(
+        _ session: URLSession,
+        task: URLSessionTask,
+        willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest,
+        completionHandler: @escaping (URLRequest?) -> Void
+    ) {
+        if let targetURL = request.url, UpdateLogic.isTrustedDownloadRedirectURL(targetURL) {
+            completionHandler(request)
+        } else {
+            completionHandler(nil)
+        }
     }
 
     func urlSession(

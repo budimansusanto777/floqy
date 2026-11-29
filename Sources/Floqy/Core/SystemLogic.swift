@@ -169,7 +169,8 @@ enum SystemLogic {
                     continue
                 }
                 let portSlice = value[value.index(after: colonIndex)...]
-                guard let port = Int(portSlice),
+                guard !isProtectedProcess(currentCommand),
+                      let port = Int(portSlice),
                       (1024...49151).contains(port),
                       !seenPorts.contains(port) else {
                     continue
@@ -212,6 +213,7 @@ struct ReleaseInfo: Equatable {
 enum UpdateLogic {
     static let latestReleaseAPIURL = URL(string: "https://api.github.com/repos/budimansusanto777/floqy/releases/latest")!
     static let releasesPageURL = URL(string: "https://github.com/budimansusanto777/floqy/releases/latest")!
+    static let repoPathPrefix = "/budimansusanto777/floqy/"
 
     private struct GitHubReleasePayload: Decodable {
         struct Asset: Decodable {
@@ -294,10 +296,22 @@ enum UpdateLogic {
 
     static func isTrustedGitHubURL(_ url: URL) -> Bool {
         guard url.scheme?.lowercased() == "https",
+              let host = url.host?.lowercased(),
+              host == "github.com" else {
+            return false
+        }
+        return url.path.lowercased().hasPrefix(repoPathPrefix)
+    }
+
+    static func isTrustedDownloadRedirectURL(_ url: URL) -> Bool {
+        guard url.scheme?.lowercased() == "https",
               let host = url.host?.lowercased() else {
             return false
         }
-        return host == "github.com"
+        if host == "github.com" {
+            return url.path.lowercased().hasPrefix(repoPathPrefix)
+        }
+        return host.hasSuffix(".githubusercontent.com")
     }
 
     static func parseSHA256Digest(_ raw: String?) -> String? {
@@ -380,10 +394,22 @@ enum UpdateLogic {
               let bundleID = plist["CFBundleIdentifier"] as? String,
               bundleID == expectedBundleID,
               let executable = plist["CFBundleExecutable"] as? String,
-              !executable.isEmpty else {
+              !executable.isEmpty,
+              !executable.contains("/"),
+              !executable.contains("\\"),
+              !executable.contains("..") else {
             return false
         }
-        let execURL = appURL.appendingPathComponent("Contents/MacOS/\(executable)")
+        let macOSDir = appURL.appendingPathComponent("Contents/MacOS", isDirectory: true)
+            .resolvingSymlinksInPath()
+            .standardizedFileURL
+        let macOSDirPrefix = macOSDir.path.hasSuffix("/") ? macOSDir.path : macOSDir.path + "/"
+        let execURL = macOSDir.appendingPathComponent(executable)
+            .resolvingSymlinksInPath()
+            .standardizedFileURL
+        guard execURL.path.hasPrefix(macOSDirPrefix) else {
+            return false
+        }
         var isDir: ObjCBool = false
         guard FileManager.default.fileExists(atPath: execURL.path, isDirectory: &isDir), !isDir.boolValue else {
             return false

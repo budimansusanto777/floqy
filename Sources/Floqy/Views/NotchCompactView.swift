@@ -637,6 +637,8 @@ struct NotchAlertView: View {
                 switch alert {
                 case .aiFinished(let agent):
                     manager.openAgentFromAlert(agent)
+                case .terminalCommandFinished(_, _, _, let appName):
+                    manager.openTerminalFromAlert(appName)
                 case .headphonesConnected, .chargingConnected, .lowBattery, .headphoneLowBattery:
                     manager.dismissActiveAlert()
                 case .pomodoroComplete, .meetingStarting:
@@ -900,6 +902,22 @@ struct NotchAlertView: View {
                 )
         case .aiFinished(let agent):
             FloqyAIPetSpriteView(agent: agent, phase: .done, size: 34)
+        case .terminalCommandFinished(_, let exitCode, _, _):
+            let succeeded = exitCode == 0
+            let tint = succeeded ? NotchColors.statusHealthy : NotchColors.statusAlert
+            Image(systemName: succeeded ? "checkmark" : "exclamationmark.triangle.fill")
+                .font(.system(size: succeeded ? 13 : 12, weight: .bold))
+                .foregroundStyle(tint)
+                .symbolEffect(.bounce, value: iconPopped)
+                .frame(width: 32, height: 32)
+                .background(
+                    RoundedRectangle(cornerRadius: 9)
+                        .fill(tint.opacity(0.16))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 9)
+                                .stroke(tint.opacity(0.35), lineWidth: 1)
+                        )
+                )
         case .headphonesConnected(_, _, let isAirPods):
             Image(systemName: isAirPods ? "airpodspro" : "headphones")
                 .font(.system(size: 15, weight: .medium))
@@ -974,6 +992,18 @@ struct NotchAlertView: View {
                 Text("Response ready • Click to open")
                     .font(.system(size: 10.5))
                     .foregroundStyle(NotchColors.textSecondary)
+                    .lineLimit(1)
+            }
+        case .terminalCommandFinished(let command, let exitCode, let durationSeconds, _):
+            let elapsed = AIActivityLogic.formatElapsedSeconds(durationSeconds)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(command)
+                    .font(.system(size: 12, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(NotchColors.textPrimary)
+                    .lineLimit(1)
+                Text(exitCode == 0 ? "Finished · \(elapsed)" : "Failed (exit \(exitCode)) · \(elapsed)")
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(exitCode == 0 ? NotchColors.textSecondary : NotchColors.statusAlert)
                     .lineLimit(1)
             }
         case .headphonesConnected(let name, _, _):
@@ -1080,6 +1110,17 @@ struct NotchAlertView: View {
                     .padding(.vertical, 3)
                     .background(Capsule().fill(NotchColors.statusHealthy.opacity(0.14)))
             }
+        case .terminalCommandFinished:
+            Button {
+                manager.dismissActiveAlert()
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(NotchColors.textSecondary)
+                    .frame(width: 24, height: 24)
+            }
+            .buttonStyle(NotchInteractiveButtonStyle(cornerRadius: 7))
+            .accessibilityLabel("Dismiss terminal notification")
         case .headphonesConnected(_, let batteryPercent, _):
             if let batteryPercent {
                 let tint = batteryPercent <= 10
@@ -1142,14 +1183,33 @@ struct EqualizerBarsView: View {
 
     var body: some View {
         let count = max(1, min(4, barCount))
-        TimelineView(.animation(minimumInterval: 1.0 / 20.0, paused: !isPlaying || reduceMotion || isDisplayAsleep)) { context in
-            let t = context.date.timeIntervalSinceReferenceDate
-            HStack(alignment: .bottom, spacing: 2) {
-                ForEach(0..<count, id: \.self) { index in
-                    Capsule()
-                        .fill(NotchColors.accentPrimary)
-                        .frame(width: 2.5, height: barHeight(at: index, time: t))
+        let totalWidth = CGFloat(count) * 2.5 + CGFloat(max(0, count - 1)) * 2.0
+        Group {
+            if isPlaying && !reduceMotion && !isDisplayAsleep {
+                TimelineView(.periodic(from: .now, by: 1.0 / 12.0)) { context in
+                    barsCanvas(at: context.date.timeIntervalSinceReferenceDate, count: count)
                 }
+            } else {
+                barsCanvas(at: 0, count: count)
+            }
+        }
+        .frame(width: totalWidth, height: 14)
+    }
+
+    private func barsCanvas(at time: TimeInterval, count: Int) -> some View {
+        Canvas { context, canvasSize in
+            let barWidth: CGFloat = 2.5
+            let spacing: CGFloat = 2.0
+            let scale = canvasSize.height / 14.0
+            let cornerRadius = barWidth / 2.0
+            for index in 0..<count {
+                let h = min(canvasSize.height, barHeight(at: index, time: time) * scale)
+                let x = CGFloat(index) * (barWidth + spacing)
+                let rect = CGRect(x: x, y: canvasSize.height - h, width: barWidth, height: h)
+                context.fill(
+                    Path(roundedRect: rect, cornerRadius: cornerRadius),
+                    with: .color(NotchColors.accentPrimary)
+                )
             }
         }
     }

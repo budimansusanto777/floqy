@@ -141,15 +141,20 @@ enum ObsidianLogic {
     }
 
     static func safeTargetURL(vaultURL: URL, relativePath: String) -> URL? {
-        let standardizedVault = vaultURL.standardizedFileURL
-        let candidate = standardizedVault.appendingPathComponent(relativePath).standardizedFileURL
-        let vaultPath = standardizedVault.path.hasSuffix("/")
-            ? standardizedVault.path
-            : standardizedVault.path + "/"
-        guard candidate.path.hasPrefix(vaultPath) else {
+        let resolvedVault = vaultURL.resolvingSymlinksInPath().standardizedFileURL
+        let vaultPath = resolvedVault.path.hasSuffix("/")
+            ? resolvedVault.path
+            : resolvedVault.path + "/"
+        let candidate = resolvedVault.appendingPathComponent(relativePath)
+        let resolvedParent = candidate.deletingLastPathComponent().resolvingSymlinksInPath().standardizedFileURL
+        guard resolvedParent.path == resolvedVault.path || resolvedParent.path.hasPrefix(vaultPath) else {
             return nil
         }
-        return candidate
+        let resolvedCandidate = candidate.resolvingSymlinksInPath().standardizedFileURL
+        guard resolvedCandidate.path.hasPrefix(vaultPath) else {
+            return nil
+        }
+        return resolvedCandidate
     }
 }
 
@@ -266,5 +271,63 @@ extension FileManager {
         let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Application Support")
         return appSupport.appendingPathComponent("Floqy", isDirectory: true)
+    }
+}
+
+/// Resolves macOS screenshot save location and identifies newly captured screenshot/recording filenames.
+enum ScreenshotCatchLogic {
+    private static let supportedExtensions: Set<String> = [
+        "png", "jpg", "jpeg", "heic", "webp", "tiff", "tif", "gif", "mov", "mp4"
+    ]
+    private static let localizedPrefixes: [String] = [
+        "screenshot ",
+        "screen shot ",
+        "screen recording ",
+        "tangkapan layar ",
+        "rekaman layar "
+    ]
+
+    static func screenshotDirectory(
+        screencaptureLocation: String?,
+        homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser
+    ) -> URL {
+        let trimmed = screencaptureLocation?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if !trimmed.isEmpty {
+            let expanded = (trimmed as NSString).expandingTildeInPath
+            return URL(fileURLWithPath: expanded, isDirectory: true)
+        }
+        return homeDirectory.appendingPathComponent("Desktop", isDirectory: true)
+    }
+
+    static func isCandidateScreenshotFilename(_ filename: String) -> Bool {
+        guard !filename.isEmpty, !filename.hasPrefix(".") else { return false }
+        let ext = (filename as NSString).pathExtension.lowercased()
+        guard supportedExtensions.contains(ext) else { return false }
+
+        let lower = filename.lowercased()
+        if localizedPrefixes.contains(where: { lower.hasPrefix($0) }) {
+            return true
+        }
+
+        let hasTimestampSeparator = lower.contains(" at ") || lower.contains(" pukul ")
+        if hasTimestampSeparator, hasDateStamp(in: lower) {
+            return true
+        }
+        return false
+    }
+
+    private static func hasDateStamp(in lowerFilename: String) -> Bool {
+        let chars = Array(lowerFilename)
+        guard chars.count >= 10 else { return false }
+        for i in 0...(chars.count - 10) {
+            if chars[i].isNumber, chars[i + 1].isNumber, chars[i + 2].isNumber, chars[i + 3].isNumber,
+               chars[i + 4] == "-",
+               chars[i + 5].isNumber, chars[i + 6].isNumber,
+               chars[i + 7] == "-",
+               chars[i + 8].isNumber, chars[i + 9].isNumber {
+                return true
+            }
+        }
+        return false
     }
 }

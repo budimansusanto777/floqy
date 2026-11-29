@@ -2626,6 +2626,7 @@ struct InlineSettingsTabView: View {
                             toggleRow("Headphones connected card", isOn: $manager.headphonesCardEnabled)
                             toggleRow("Charging status card", isOn: $manager.chargingCardEnabled)
                             toggleRow("Low battery alerts", isOn: $manager.lowBatteryAlertsEnabled)
+                            toggleRow("Quiet in fullscreen / screen share", isOn: $manager.fullscreenQuietEnabled)
                             toggleRow("Auto-expand on hover", isOn: $manager.hoverToExpandEnabled)
                             toggleRow("Notification sounds", isOn: $manager.alertSoundsEnabled)
                             toggleRow("RAM ≥ \(SystemLogic.ramAlertThresholdPercent)% alert", isOn: $manager.ramAlertEnabled)

@@ -117,8 +117,11 @@ final class SystemMonitorService: ObservableObject {
     @discardableResult
     func terminateProcess(pid: Int32, name: String) -> Bool {
         let selfPID = ProcessInfo.processInfo.processIdentifier
-        guard pid > 1, pid != selfPID, !SystemLogic.isProtectedProcess(name) else {
-            statusMessage = "Cannot quit protected process \(name)"
+        guard pid > 1, pid != selfPID, !SystemLogic.isProtectedProcess(name),
+              let liveName = Self.liveProcessName(for: pid),
+              !SystemLogic.isProtectedProcess(liveName),
+              liveName.caseInsensitiveCompare(name) == .orderedSame else {
+            statusMessage = "Cannot quit \(name)"
             return false
         }
 
@@ -134,6 +137,19 @@ final class SystemMonitorService: ObservableObject {
 
         statusMessage = "Unable to stop \(name)"
         return false
+    }
+
+    private static func liveProcessName(for pid: Int32) -> String? {
+        var buffer = [CChar](repeating: 0, count: 4096)
+        let length = proc_pidpath(pid, &buffer, UInt32(buffer.count))
+        if length > 0 {
+            let path = String(cString: buffer)
+            let last = URL(fileURLWithPath: path).lastPathComponent
+            if !last.isEmpty {
+                return last
+            }
+        }
+        return NSRunningApplication(processIdentifier: pid)?.localizedName
     }
 
     private func schedulePostTerminateRefresh() {

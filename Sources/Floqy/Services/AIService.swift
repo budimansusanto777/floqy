@@ -36,11 +36,13 @@ final class AIService: ObservableObject {
 
     private var workingTimeoutTasks: [AIAgentKind: Task<Void, Never>] = [:]
     private let activityStorageURL: URL
+    private let hookToken: String
     private var dailyCounts: [String: Int] = [:]
     private var dailyCountDayKey: String = CalendarLogic.dayKey(for: Date())
     private var claudeFileCache: [String: ClaudeUsageCacheEntry] = [:]
 
-    init() {
+    init(hookToken: String = HookTokenStore.loadOrCreateToken()) {
+        self.hookToken = hookToken
         self.activityStorageURL = FileManager.floqySupportDirectory
             .appendingPathComponent("ai_activity.json")
     }
@@ -48,7 +50,6 @@ final class AIService: ObservableObject {
     func start() {
         loadTodayActivity()
         refreshHookStatus()
-        refreshClaudeLocalUsage()
     }
 
     func stop() {
@@ -96,13 +97,19 @@ final class AIService: ObservableObject {
 
     func refreshHookStatus() {
         var next: [AIAgentKind: Bool] = [:]
+        let expectedTokenQuery = "token=\(hookToken)"
         for agent in AIAgentKind.allCases where agent.supportsHook {
             guard let url = AIActivityLogic.configFileURL(for: agent),
                   let content = try? String(contentsOf: url, encoding: .utf8) else {
                 next[agent] = false
                 continue
             }
-            next[agent] = AIActivityLogic.isHookInstalled(in: content, for: agent)
+            let installed = AIActivityLogic.isHookInstalled(in: content, for: agent)
+            if installed && !content.contains(expectedTokenQuery),
+               let upgraded = AIActivityLogic.upsertHook(in: content, for: agent, token: hookToken) {
+                try? upgraded.write(to: url, atomically: true, encoding: .utf8)
+            }
+            next[agent] = installed
         }
         hookStatus = next
     }
@@ -125,7 +132,7 @@ final class AIService: ObservableObject {
         let currentlyInstalled = AIActivityLogic.isHookInstalled(in: existing, for: agent)
         let updatedJSON: String? = currentlyInstalled
             ? AIActivityLogic.removeHook(from: existing, for: agent)
-            : AIActivityLogic.upsertHook(in: existing, for: agent)
+            : AIActivityLogic.upsertHook(in: existing, for: agent, token: hookToken)
 
         guard let updatedJSON else {
             return "Skipped update: invalid JSON in \(url.lastPathComponent)"
@@ -226,8 +233,7 @@ final class AIService: ObservableObject {
                 fileSummary = cached.summary
                 nextCache[path] = cached
             } else {
-                guard let content = try? String(contentsOf: fileURL, encoding: .utf8) else { continue }
-                fileSummary = AIActivityLogic.parseClaudeJSONLUsage(jsonlContent: content, since: startOfDay)
+                fileSummary = AIActivityLogic.parseClaudeJSONLUsage(fileURL: fileURL, since: startOfDay)
                 if let modified, fileSize >= 0 {
                     nextCache[path] = ClaudeUsageCacheEntry(modified: modified, size: fileSize, summary: fileSummary)
                 }

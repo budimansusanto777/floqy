@@ -201,12 +201,14 @@ final class CalendarService: ObservableObject {
                 return !lhs.isAllDay && rhs.isAllDay
             }
             .map { event in
-                let meetingURL = CalendarLogic.extractMeetingURL(from: [
-                    event.url?.absoluteString,
-                    event.location,
-                    event.structuredLocation?.title,
-                    event.notes
-                ])
+                let meetingURL: URL? = event.endDate > currentDate
+                    ? CalendarLogic.extractMeetingURL(from: [
+                        event.url?.absoluteString,
+                        event.location,
+                        event.structuredLocation?.title,
+                        event.notes
+                    ])
+                    : nil
                 let provider = meetingURL.flatMap { CalendarLogic.meetingProvider(for: $0) }
                 let rangeText = event.isAllDay
                     ? "All day"

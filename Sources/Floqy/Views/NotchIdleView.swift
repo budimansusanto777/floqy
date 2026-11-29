@@ -22,7 +22,7 @@ struct NotchIdleView: View {
     @State private var pointerSettleTask: Task<Void, Never>?
 
     private var tracksPointerMotion: Bool {
-        guard !reduceMotion, !isDisplayAsleep else { return false }
+        guard !reduceMotion, !isDisplayAsleep, !manager.isQuietModeActive else { return false }
         switch manager.idleAppearance {
         case .eyes, .wave, .cat, .dog:
             return true
@@ -48,7 +48,7 @@ struct NotchIdleView: View {
 
     var body: some View {
         Group {
-            if manager.idleAppearance == .off {
+            if manager.idleAppearance == .off || manager.isQuietModeActive {
                 Color.clear
             } else if manager.idleAppearance.isSideWing {
                 let cameraWidth = manager.geometry.hasHardwareNotch
@@ -71,7 +71,7 @@ struct NotchIdleView: View {
                 }
             }
         }
-        .task(id: "\(manager.idleAppearance.rawValue)-\(reduceMotion)-\(isDisplayAsleep)") {
+        .task(id: "\(manager.idleAppearance.rawValue)-\(reduceMotion)-\(isDisplayAsleep)-\(manager.isQuietModeActive)") {
             await runIdleAnimationLoop()
         }
         .task(id: manager.idleHappyUntil) {
@@ -96,6 +96,12 @@ struct NotchIdleView: View {
         }
         .onChange(of: isDisplayAsleep) { _, asleep in
             if asleep {
+                petDriver.stop(snapToRest: true)
+            }
+            configurePointerTracking()
+        }
+        .onChange(of: manager.isQuietModeActive) { _, quiet in
+            if quiet {
                 petDriver.stop(snapToRest: true)
             }
             configurePointerTracking()
@@ -193,12 +199,11 @@ struct NotchIdleView: View {
                 .frame(width: 42, height: 1.8)
                 .opacity(isPointerActive && !reduceMotion ? 0 : 0.72)
 
-            if !reduceMotion {
-                TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !isPointerActive || isDisplayAsleep)) { context in
+            if isPointerActive && !reduceMotion && !isDisplayAsleep {
+                TimelineView(.periodic(from: .now, by: 1.0 / 24.0)) { context in
                     DualAcousticWaveCanvas(phase: context.date.timeIntervalSinceReferenceDate * 6.2)
                         .frame(width: 46, height: 12)
                 }
-                .opacity(isPointerActive ? 1 : 0)
             }
         }
         .animation(.easeInOut(duration: 0.18), value: isPointerActive)
@@ -410,7 +415,7 @@ struct NotchIdleView: View {
         resetPetStates()
         horizonExpanded = false
 
-        guard !reduceMotion, !isDisplayAsleep else { return }
+        guard !reduceMotion, !isDisplayAsleep, !manager.isQuietModeActive else { return }
 
         switch manager.idleAppearance {
         case .off, .wave:
@@ -703,10 +708,17 @@ struct FloqyCalicoMascotView: View {
         let hopY: CGFloat = (mode == .done && !reduceMotion && !isCelebrating) ? 4 : 0
         let hopScale: CGFloat = (mode == .done && !reduceMotion && !isCelebrating) ? 0.9 : 1.0
 
-        TimelineView(.animation(minimumInterval: 1.0 / 20.0, paused: !animateLoop)) { context in
-            let t = animateLoop ? context.date.timeIntervalSinceReferenceDate : 0
-            Canvas { ctx, canvasSize in
-                drawCalico(in: &ctx, size: canvasSize, time: t)
+        Group {
+            if animateLoop {
+                TimelineView(.periodic(from: .now, by: 1.0 / 12.0)) { context in
+                    Canvas { ctx, canvasSize in
+                        drawCalico(in: &ctx, size: canvasSize, time: context.date.timeIntervalSinceReferenceDate)
+                    }
+                }
+            } else {
+                Canvas { ctx, canvasSize in
+                    drawCalico(in: &ctx, size: canvasSize, time: 0)
+                }
             }
         }
         .frame(width: width, height: height)
@@ -1063,10 +1075,17 @@ struct FloqyPoodleMascotView: View {
         let hopY: CGFloat = (mode == .done && !reduceMotion && !isCelebrating) ? 4 : 0
         let hopScale: CGFloat = (mode == .done && !reduceMotion && !isCelebrating) ? 0.9 : 1.0
 
-        TimelineView(.animation(minimumInterval: 1.0 / 20.0, paused: !animateLoop)) { context in
-            let t = animateLoop ? context.date.timeIntervalSinceReferenceDate : 0
-            Canvas { ctx, canvasSize in
-                drawPoodle(in: &ctx, size: canvasSize, time: t)
+        Group {
+            if animateLoop {
+                TimelineView(.periodic(from: .now, by: 1.0 / 12.0)) { context in
+                    Canvas { ctx, canvasSize in
+                        drawPoodle(in: &ctx, size: canvasSize, time: context.date.timeIntervalSinceReferenceDate)
+                    }
+                }
+            } else {
+                Canvas { ctx, canvasSize in
+                    drawPoodle(in: &ctx, size: canvasSize, time: 0)
+                }
             }
         }
         .frame(width: width, height: height)

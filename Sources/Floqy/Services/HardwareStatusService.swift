@@ -31,6 +31,7 @@ final class HardwareStatusService: ObservableObject {
     private var isBluetoothHeadphoneConnected = false
     private var headphoneBatteryTimer: Timer?
     private var isStarted = false
+    private var isDisplayAsleep = false
 
     deinit {
         headphoneBatteryTimer?.invalidate()
@@ -106,6 +107,20 @@ final class HardwareStatusService: ObservableObject {
                 block
             )
             audioListenerBlock = nil
+        }
+    }
+
+    func setDisplayAsleep(_ asleep: Bool) {
+        guard isDisplayAsleep != asleep else { return }
+        isDisplayAsleep = asleep
+        if asleep {
+            headphoneBatteryTimer?.invalidate()
+            headphoneBatteryTimer = nil
+        } else {
+            syncHeadphoneBatteryTimer()
+            if isBluetoothHeadphoneConnected {
+                pollHeadphoneBattery()
+            }
         }
     }
 
@@ -200,7 +215,7 @@ final class HardwareStatusService: ObservableObject {
     private func syncHeadphoneBatteryTimer() {
         headphoneBatteryTimer?.invalidate()
         headphoneBatteryTimer = nil
-        guard isBluetoothHeadphoneConnected else { return }
+        guard isBluetoothHeadphoneConnected, !isDisplayAsleep else { return }
 
         headphoneBatteryTimer = Timer.scheduledTimer(withTimeInterval: 60.0, repeats: true) { [weak self] _ in
             Task { @MainActor [weak self] in

@@ -7,6 +7,7 @@ enum NotchAlert: Equatable, Hashable {
     case cameraMirror
     case updating(version: String)
     case aiFinished(agent: AIAgentKind)
+    case terminalCommandFinished(command: String, exitCode: Int, durationSeconds: Int, appName: String?)
     case headphonesConnected(name: String, batteryPercent: Int?, isAirPods: Bool)
     case chargingConnected(batteryPercent: Int, etaText: String?)
     case lowBattery(percentage: Int, isCritical: Bool)
@@ -266,6 +267,33 @@ enum NotchThemePreset: String, CaseIterable, Identifiable, Hashable {
 
     static func resolved(for mode: NotchMode, selected: NotchThemePreset) -> NotchThemePreset {
         mode.isExpanded ? selected : .obsidian
+    }
+}
+
+/// Detects macOS fullscreen windows or active screen sharing without requiring Screen Recording permissions.
+enum DisplayQuietLogic {
+    static func isFullscreenOrScreenSharing(
+        frontmostWindowBounds: [CGRect],
+        hasMenuBarOnScreen: Bool,
+        screenFrame: CGRect,
+        notchHeight: CGFloat,
+        activeWindowOwners: [String]
+    ) -> Bool {
+        if activeWindowOwners.contains("ScreenSharingAgent") || activeWindowOwners.contains("ScreensharingAgent") {
+            return true
+        }
+
+        let topReserve = max(notchHeight, 44)
+        for bounds in frontmostWindowBounds {
+            guard bounds.width >= screenFrame.width - 2 else { continue }
+            if bounds.height >= screenFrame.height - 2 {
+                return true
+            }
+            if !hasMenuBarOnScreen && bounds.height >= screenFrame.height - topReserve - 2 {
+                return true
+            }
+        }
+        return false
     }
 }
 

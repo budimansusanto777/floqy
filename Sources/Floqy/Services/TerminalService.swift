@@ -8,8 +8,85 @@ final class TerminalService: ObservableObject {
     @Published private(set) var sessions: [TerminalSessionItem] = []
     @Published private(set) var isRefreshing: Bool = false
     @Published private(set) var permissionDenied: Bool = false
+    @Published private(set) var isZshHookInstalled: Bool = false
 
     private static let terminalBundleID = "com.apple.Terminal"
+    private nonisolated static let appleScriptQueue = DispatchQueue(label: "com.floqy.terminal.applescript", qos: .userInitiated)
+    private let hookToken: String
+    private static var zshrcURL: URL {
+        FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".zshrc")
+    }
+
+    init(hookToken: String = HookTokenStore.loadOrCreateToken()) {
+        self.hookToken = hookToken
+        refreshZshHookStatus()
+    }
+
+    func refreshZshHookStatus() {
+        guard let content = try? String(contentsOf: Self.zshrcURL, encoding: .utf8) else {
+            isZshHookInstalled = false
+            return
+        }
+        let installed = TerminalSessionLogic.isZshHookInstalled(in: content)
+        let expectedSnippet = TerminalSessionLogic.zshHookSnippet(token: hookToken)
+        if installed && !content.contains(expectedSnippet) {
+            let upgraded = TerminalSessionLogic.installZshHook(in: content, token: hookToken)
+            try? upgraded.write(to: Self.zshrcURL, atomically: true, encoding: .utf8)
+        }
+        isZshHookInstalled = installed
+    }
+
+    @discardableResult
+    func toggleZshHook() -> String {
+        refreshZshHookStatus()
+        let url = Self.zshrcURL
+        let existing = try? String(contentsOf: url, encoding: .utf8)
+        let shouldRemove = TerminalSessionLogic.isZshHookInstalled(in: existing)
+        let updated = shouldRemove
+            ? TerminalSessionLogic.removeZshHook(from: existing)
+            : TerminalSessionLogic.installZshHook(in: existing, token: hookToken)
+
+        do {
+            try updated.write(to: url, atomically: true, encoding: .utf8)
+            refreshZshHookStatus()
+            return shouldRemove
+                ? "Terminal command alert hook removed from ~/.zshrc"
+                : "Installed in ~/.zshrc (run: source ~/.zshrc or open a new terminal)"
+        } catch {
+            return "Could not update ~/.zshrc: \(error.localizedDescription)"
+        }
+    }
+
+    func activateTerminalApp(named rawName: String?) {
+        let normalized = rawName?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
+        let bundleID: String = switch normalized {
+        case "iterm.app", "iterm2":
+            "com.googlecode.iterm2"
+        case "ghostty":
+            "com.mitchellh.ghostty"
+        case "warpterminal", "warp":
+            "dev.warp.Warp-Stable"
+        case "vscode":
+            "com.microsoft.VSCode"
+        case "cursor":
+            "com.todesktop.230313mzl4w4u92"
+        default:
+            Self.terminalBundleID
+        }
+
+        if let running = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first {
+            running.activate(options: [.activateAllWindows])
+            return
+        }
+        if let fallback = NSRunningApplication.runningApplications(withBundleIdentifier: Self.terminalBundleID).first {
+            fallback.activate(options: [.activateAllWindows])
+            return
+        }
+        if let appURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID)
+            ?? NSWorkspace.shared.urlForApplication(withBundleIdentifier: Self.terminalBundleID) {
+            NSWorkspace.shared.openApplication(at: appURL, configuration: NSWorkspace.OpenConfiguration())
+        }
+    }
 
     func refresh() {
         guard !isRefreshing else { return }
@@ -23,9 +100,7 @@ final class TerminalService: ObservableObject {
 
         isRefreshing = true
         Task { [weak self] in
-            let result = await Task.detached(priority: .utility) {
-                Self.runAppleScript(Self.snapshotScript)
-            }.value
+            let result = await Self.runAppleScript(Self.snapshotScript)
 
             guard let self else { return }
             self.isRefreshing = false
@@ -74,9 +149,7 @@ final class TerminalService: ObservableObject {
         """
 
         Task { [weak self] in
-            let result = await Task.detached(priority: .userInitiated) {
-                Self.runAppleScript(script)
-            }.value
+            let result = await Self.runAppleScript(script)
             guard let self, result.permissionDenied else { return }
             self.permissionDenied = true
         }
@@ -118,9 +191,7 @@ final class TerminalService: ObservableObject {
         return "0"
         """
 
-        let result = await Task.detached(priority: .userInitiated) {
-            Self.runAppleScript(script)
-        }.value
+        let result = await Self.runAppleScript(script)
 
         if result.permissionDenied {
             permissionDenied = true
@@ -143,9 +214,7 @@ final class TerminalService: ObservableObject {
         """
 
         Task { [weak self] in
-            let result = await Task.detached(priority: .userInitiated) {
-                Self.runAppleScript(script)
-            }.value
+            let result = await Self.runAppleScript(script)
             guard let self else { return }
             if result.permissionDenied {
                 self.permissionDenied = true
@@ -211,16 +280,22 @@ final class TerminalService: ObservableObject {
     return outText
     """
 
-    private nonisolated static func runAppleScript(_ source: String) -> (output: String?, permissionDenied: Bool) {
-        guard let script = NSAppleScript(source: source) else {
-            return (nil, false)
+    private nonisolated static func runAppleScript(_ source: String) async -> (output: String?, permissionDenied: Bool) {
+        await withCheckedContinuation { continuation in
+            appleScriptQueue.async {
+                guard let script = NSAppleScript(source: source) else {
+                    continuation.resume(returning: (nil, false))
+                    return
+                }
+                var error: NSDictionary?
+                let descriptor = script.executeAndReturnError(&error)
+                if let error {
+                    let errorCode = (error[NSAppleScript.errorNumber] as? Int) ?? 0
+                    continuation.resume(returning: (nil, errorCode == -1743))
+                    return
+                }
+                continuation.resume(returning: (descriptor.stringValue ?? "", false))
+            }
         }
-        var error: NSDictionary?
-        let descriptor = script.executeAndReturnError(&error)
-        if let error {
-            let errorCode = (error[NSAppleScript.errorNumber] as? Int) ?? 0
-            return (nil, errorCode == -1743)
-        }
-        return (descriptor.stringValue ?? "", false)
     }
 }

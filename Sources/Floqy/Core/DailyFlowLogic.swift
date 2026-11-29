@@ -1,5 +1,15 @@
 import Foundation
 
+enum MusicLogic {
+    static func isTrustedArtworkURL(_ url: URL) -> Bool {
+        guard url.scheme?.lowercased() == "https",
+              let host = url.host?.lowercased() else {
+            return false
+        }
+        return host == "scdn.co" || host.hasSuffix(".scdn.co")
+    }
+}
+
 enum MusicSource: String, CaseIterable, Identifiable, Equatable {
     case spotify = "Spotify"
     case appleMusic = "Apple Music"
@@ -148,6 +158,12 @@ enum MeetingAlertStage: Equatable {
 
 enum CalendarLogic {
     private static let linkDetector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue)
+    private static let weekdayFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "EEE"
+        return formatter
+    }()
 
     static func extractMeetingURL(from candidates: [String?]) -> URL? {
         guard let detector = linkDetector else { return nil }
@@ -283,10 +299,7 @@ enum CalendarLogic {
             return "Tomorrow"
         }
 
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.dateFormat = "EEE"
-        return formatter.string(from: start)
+        return weekdayFormatter.string(from: start)
     }
 
     static func dayKey(for date: Date, calendar: Calendar = .current) -> String {

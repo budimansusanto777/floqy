@@ -123,6 +123,8 @@ struct NotchGeometry: Equatable {
                 return CGSize(width: 388, height: max(86, notchSafeTopHeight + 52))
             case .aiFinished:
                 return CGSize(width: 392, height: max(84, notchSafeTopHeight + 50))
+            case .terminalCommandFinished:
+                return CGSize(width: 396, height: max(86, notchSafeTopHeight + 52))
             case .pomodoroComplete, .meetingStarting:
                 return CGSize(width: 424, height: max(86, notchSafeTopHeight + 52))
             case .cameraMirror:

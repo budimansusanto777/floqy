@@ -1,6 +1,7 @@
 import AppKit
 import Combine
 import CoreGraphics
+import Darwin
 import Foundation
 import ImageIO
 import PDFKit
@@ -28,7 +29,14 @@ final class FilesTrayService: ObservableObject {
     @Published var selectedID: UUID?
     @Published private(set) var isProcessing: Bool = false
 
+    var onAutoCapturedScreenshot: ((StagedFileItem) -> Void)?
+
     private weak var activeOpenPanel: NSOpenPanel?
+    private var screenshotWatcherSource: DispatchSourceFileSystemObject?
+    private var watchedDirectoryURL: URL?
+    private var knownScreenshotNames: Set<String> = []
+    private var screenshotScanTask: Task<Void, Never>?
+    private var isDisplayAsleep = false
 
     private nonisolated static var trayTempDirectoryURL: URL {
         FileManager.default.temporaryDirectory.appendingPathComponent("FloqyTray", isDirectory: true)
@@ -36,6 +44,121 @@ final class FilesTrayService: ObservableObject {
 
     init() {
         try? FileManager.default.removeItem(at: Self.trayTempDirectoryURL)
+    }
+
+    deinit {
+        screenshotScanTask?.cancel()
+        screenshotWatcherSource?.cancel()
+    }
+
+    func startScreenshotWatcher() {
+        stopScreenshotWatcher(clearKnownNames: true)
+        guard !isDisplayAsleep else { return }
+
+        let suiteLocation = UserDefaults(suiteName: "com.apple.screencapture")?.string(forKey: "location")
+        let dirURL = ScreenshotCatchLogic.screenshotDirectory(screencaptureLocation: suiteLocation)
+
+        Task { [weak self] in
+            let existingEntries = await Task.detached(priority: .utility) {
+                try? FileManager.default.contentsOfDirectory(atPath: dirURL.path)
+            }.value
+
+            guard let self, !self.isDisplayAsleep, self.screenshotWatcherSource == nil, let existingEntries else {
+                return
+            }
+
+            let fd = Darwin.open(dirURL.path, O_EVTONLY)
+            guard fd >= 0 else { return }
+
+            self.watchedDirectoryURL = dirURL
+            self.knownScreenshotNames = Set(existingEntries)
+
+            let source = DispatchSource.makeFileSystemObjectSource(
+                fileDescriptor: fd,
+                eventMask: .write,
+                queue: DispatchQueue.global(qos: .utility)
+            )
+            source.setEventHandler { [weak self] in
+                Task { @MainActor [weak self] in
+                    self?.scheduleScreenshotScan()
+                }
+            }
+            source.setCancelHandler {
+                Darwin.close(fd)
+            }
+            self.screenshotWatcherSource = source
+            source.resume()
+        }
+    }
+
+    func ensureScreenshotWatcherActive() {
+        guard screenshotWatcherSource == nil, !isDisplayAsleep else { return }
+        startScreenshotWatcher()
+    }
+
+    func stopScreenshotWatcher(clearKnownNames: Bool = true) {
+        screenshotScanTask?.cancel()
+        screenshotScanTask = nil
+        screenshotWatcherSource?.cancel()
+        screenshotWatcherSource = nil
+        watchedDirectoryURL = nil
+        if clearKnownNames {
+            knownScreenshotNames.removeAll()
+        }
+    }
+
+    func setDisplayAsleep(_ asleep: Bool) {
+        guard isDisplayAsleep != asleep else { return }
+        isDisplayAsleep = asleep
+        if asleep {
+            stopScreenshotWatcher(clearKnownNames: false)
+        } else {
+            startScreenshotWatcher()
+        }
+    }
+
+    private func scheduleScreenshotScan() {
+        screenshotScanTask?.cancel()
+        screenshotScanTask = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(350))
+            guard !Task.isCancelled else { return }
+            self?.scanForNewScreenshots()
+        }
+    }
+
+    private func scanForNewScreenshots() {
+        guard let dirURL = watchedDirectoryURL,
+              let entries = try? FileManager.default.contentsOfDirectory(atPath: dirURL.path) else {
+            return
+        }
+
+        let currentSet = Set(entries)
+        let addedNames = currentSet.subtracting(knownScreenshotNames)
+        knownScreenshotNames = currentSet
+        guard !addedNames.isEmpty else { return }
+
+        let cutoff = Date().addingTimeInterval(-30)
+        var captured: [(url: URL, createdAt: Date)] = []
+
+        for name in addedNames where ScreenshotCatchLogic.isCandidateScreenshotFilename(name) {
+            let fileURL = dirURL.appendingPathComponent(name)
+            guard let values = try? fileURL.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey, .creationDateKey, .contentModificationDateKey]),
+                  values.isRegularFile == true,
+                  (values.fileSize ?? 0) > 0 else {
+                continue
+            }
+            let timestamp = values.creationDate ?? values.contentModificationDate ?? .distantPast
+            guard timestamp >= cutoff else { continue }
+            captured.append((fileURL, timestamp))
+        }
+
+        guard !captured.isEmpty else { return }
+        let sortedURLs = captured.sorted { $0.createdAt < $1.createdAt }.map(\.url)
+        stageFiles(sortedURLs)
+        if let newestURL = sortedURLs.last?.standardizedFileURL,
+           let matchedItem = items.first(where: { $0.url.standardizedFileURL == newestURL }) {
+            onAutoCapturedScreenshot?(matchedItem)
+        }
     }
 
     var selectedItem: StagedFileItem? {

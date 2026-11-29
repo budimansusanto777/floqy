@@ -9,6 +9,7 @@ struct SettingsView: View {
     @ObservedObject private var obsidian: ObsidianService
     @ObservedObject private var productivity: ProductivityService
     @ObservedObject private var ai: AIService
+    @ObservedObject private var terminal: TerminalService
 
     @State private var recordingAction: ShortcutAction?
     @State private var shortcutFeedback: String?
@@ -21,6 +22,7 @@ struct SettingsView: View {
         self.obsidian = manager.obsidian
         self.productivity = manager.productivity
         self.ai = manager.ai
+        self.terminal = manager.terminal
     }
 
     var body: some View {
@@ -45,6 +47,7 @@ struct SettingsView: View {
                 Toggle("Headphones connected card", isOn: $manager.headphonesCardEnabled)
                 Toggle("Charging status card", isOn: $manager.chargingCardEnabled)
                 Toggle("Low battery alerts", isOn: $manager.lowBatteryAlertsEnabled)
+                Toggle("Quiet in fullscreen / screen share", isOn: $manager.fullscreenQuietEnabled)
                 Toggle("Auto-expand on hover", isOn: $manager.hoverToExpandEnabled)
                 Toggle("Notification sounds", isOn: $manager.alertSoundsEnabled)
                 Toggle("Start Floqy at login", isOn: Binding(
@@ -181,7 +184,23 @@ struct SettingsView: View {
                 Toggle("Alert when RAM exceeds \(SystemLogic.ramAlertThresholdPercent)%", isOn: $manager.ramAlertEnabled)
             }
 
-            Section("AI Agents & Hooks") {
+            Section("Code & Hooks") {
+                HStack(spacing: 10) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Terminal Command Alerts")
+                        Text("Alert when zsh commands run ≥ \(TerminalSessionLogic.minimumAlertDurationSeconds)s (~/.zshrc)")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+
+                    Spacer()
+
+                    Button(terminal.isZshHookInstalled ? "Connected" : "Connect") {
+                        hookFeedback = terminal.toggleZshHook()
+                    }
+                    .foregroundStyle(terminal.isZshHookInstalled ? .green : .accentColor)
+                }
+
                 ForEach(AIAgentKind.allCases) { agent in
                     let isConnected = ai.hookStatus[agent] == true
                     HStack(spacing: 10) {

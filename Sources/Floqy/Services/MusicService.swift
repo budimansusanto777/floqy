@@ -15,13 +15,17 @@ final class MusicService: ObservableObject {
     private static let spotifyBundleID = "com.spotify.client"
     private static let appleMusicBundleID = "com.apple.Music"
     private static let artworkSession = URLSession(configuration: .ephemeral)
+    private nonisolated static let appleScriptQueue = DispatchQueue(label: "floqy.music.applescript", qos: .utility)
 
     private var observers: [NSObjectProtocol] = []
     private var playbackTimer: Timer?
+    private var playbackTimerInterval: TimeInterval = 0
     private var tickCount = 0
     private var cachedArtworkKey: String?
     private var appIcons: [MusicSource: NSImage] = [:]
     private var launchRefreshTask: Task<Void, Never>?
+    private var isDisplayAsleep = false
+    private var isExpandedVisible = false
 
     func start() {
         stop()
@@ -67,6 +71,37 @@ final class MusicService: ObservableObject {
         observers.removeAll()
         playbackTimer?.invalidate()
         playbackTimer = nil
+        playbackTimerInterval = 0
+    }
+
+    func setDisplayAsleep(_ asleep: Bool) {
+        guard isDisplayAsleep != asleep else { return }
+        isDisplayAsleep = asleep
+        if asleep {
+            playbackTimer?.invalidate()
+            playbackTimer = nil
+            playbackTimerInterval = 0
+        } else {
+            syncPlaybackTimer()
+            if track?.isPlaying == true {
+                let preferred = track?.source
+                Task { [weak self] in
+                    await self?.refreshRunningPlayer(preferred: preferred)
+                }
+            }
+        }
+    }
+
+    func setExpandedVisible(_ visible: Bool) {
+        guard isExpandedVisible != visible else { return }
+        isExpandedVisible = visible
+        syncPlaybackTimer()
+        if visible && !isDisplayAsleep && track?.isPlaying == true {
+            let preferred = track?.source
+            Task { [weak self] in
+                await self?.refreshRunningPlayer(preferred: preferred)
+            }
+        }
     }
 
     func refreshInstalledPlayers() {
@@ -213,17 +248,32 @@ final class MusicService: ObservableObject {
     }
 
     private func syncPlaybackTimer() {
-        if track?.isPlaying == true {
-            guard playbackTimer == nil else { return }
+        if track?.isPlaying == true && !isDisplayAsleep {
+            let desiredInterval: TimeInterval = isExpandedVisible ? 1.0 : 10.0
+            if playbackTimer != nil && playbackTimerInterval == desiredInterval {
+                return
+            }
+            playbackTimer?.invalidate()
+            playbackTimer = nil
+            playbackTimerInterval = desiredInterval
             tickCount = 0
-            playbackTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
-                Task { @MainActor [weak self] in
-                    guard let self, var current = self.track, current.isPlaying else { return }
-                    current.position = min(current.duration, current.position + 1.0)
-                    self.track = current
-                    self.tickCount += 1
-                    if self.tickCount >= 10 {
-                        self.tickCount = 0
+            if isExpandedVisible {
+                playbackTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
+                    Task { @MainActor [weak self] in
+                        guard let self, var current = self.track, current.isPlaying else { return }
+                        current.position = min(current.duration, current.position + 1.0)
+                        self.track = current
+                        self.tickCount += 1
+                        if self.tickCount >= 10 {
+                            self.tickCount = 0
+                            await self.refreshRunningPlayer(preferred: current.source)
+                        }
+                    }
+                }
+            } else {
+                playbackTimer = Timer.scheduledTimer(withTimeInterval: 10.0, repeats: true) { [weak self] _ in
+                    Task { @MainActor [weak self] in
+                        guard let self, let current = self.track, current.isPlaying else { return }
                         await self.refreshRunningPlayer(preferred: current.source)
                     }
                 }
@@ -231,6 +281,7 @@ final class MusicService: ObservableObject {
         } else {
             playbackTimer?.invalidate()
             playbackTimer = nil
+            playbackTimerInterval = 0
         }
     }
 
@@ -300,8 +351,18 @@ final class MusicService: ObservableObject {
         cachedArtworkKey = key
 
         if let url = track.artworkURL {
+            guard MusicLogic.isTrustedArtworkURL(url) else {
+                artworkImage = nil
+                return
+            }
             do {
                 let (data, _) = try await Self.artworkSession.data(from: url)
+                guard data.count <= 5_000_000 else {
+                    if cachedArtworkKey == key {
+                        artworkImage = nil
+                    }
+                    return
+                }
                 let cgThumb = await Task.detached(priority: .utility) {
                     Self.downscaledArtworkCGImage(from: data)
                 }.value
@@ -320,22 +381,28 @@ final class MusicService: ObservableObject {
         }
 
         if track.source == .appleMusic {
-            let result = await Task.detached(priority: .utility) { () -> (cgImage: CGImage?, rawData: Data?) in
-                let script = NSAppleScript(source: """
-                tell application "Music"
-                    if (count of artworks of current track) > 0 then
-                        return raw data of artwork 1 of current track
-                    end if
-                end tell
-                """)
-                var error: NSDictionary?
-                let descriptor = script?.executeAndReturnError(&error)
-                guard let data = descriptor?.data else { return (nil, nil) }
-                if let cgThumb = Self.downscaledArtworkCGImage(from: data) {
-                    return (cgThumb, nil)
+            let result: (cgImage: CGImage?, rawData: Data?) = await withCheckedContinuation { continuation in
+                Self.appleScriptQueue.async {
+                    let script = NSAppleScript(source: """
+                    tell application "Music"
+                        if (count of artworks of current track) > 0 then
+                            return raw data of artwork 1 of current track
+                        end if
+                    end tell
+                    """)
+                    var error: NSDictionary?
+                    let descriptor = script?.executeAndReturnError(&error)
+                    guard let data = descriptor?.data, data.count <= 5_000_000 else {
+                        continuation.resume(returning: (nil, nil))
+                        return
+                    }
+                    if let cgThumb = Self.downscaledArtworkCGImage(from: data) {
+                        continuation.resume(returning: (cgThumb, nil))
+                        return
+                    }
+                    continuation.resume(returning: (nil, data))
                 }
-                return (nil, data)
-            }.value
+            }
             if cachedArtworkKey == key {
                 if let cg = result.cgImage {
                     artworkImage = NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
@@ -383,24 +450,21 @@ final class MusicService: ObservableObject {
     }
 
     private static func runAppleScript(_ source: String) async -> String? {
-        await Task.detached(priority: .utility) {
-            let process = Process()
-            process.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
-            process.arguments = ["-e", source]
-
-            let pipe = Pipe()
-            process.standardOutput = pipe
-            process.standardError = FileHandle.nullDevice
-
-            do {
-                try process.run()
-                let data = pipe.fileHandleForReading.readDataToEndOfFile()
-                process.waitUntilExit()
-                guard process.terminationStatus == 0 else { return nil }
-                return String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines)
-            } catch {
-                return nil
+        await withCheckedContinuation { continuation in
+            appleScriptQueue.async {
+                guard let script = NSAppleScript(source: source) else {
+                    continuation.resume(returning: nil)
+                    return
+                }
+                var error: NSDictionary?
+                let descriptor = script.executeAndReturnError(&error)
+                if error != nil {
+                    continuation.resume(returning: nil)
+                    return
+                }
+                let raw = descriptor.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines)
+                continuation.resume(returning: raw ?? "")
             }
-        }.value
+        }
     }
 }

@@ -42,11 +42,13 @@ final class NotchManager: ObservableObject {
     private static let headphonesCardEnabledKey = "floqy.hardware.headphonesCardEnabled"
     private static let chargingCardEnabledKey = "floqy.hardware.chargingCardEnabled"
     private static let lowBatteryAlertsEnabledKey = "floqy.hardware.lowBatteryAlertsEnabled"
+    private static let fullscreenQuietEnabledKey = "floqy.notch.fullscreenQuietEnabled"
     private static let shortcutBindingsKey = "floqy.shortcuts.bindings"
 
     @Published var mode: NotchMode = .idle {
         didSet {
             NotchColors.activePreset = effectiveThemePreset
+            music.setExpandedVisible(mode.isExpanded)
         }
     }
     @Published var activeTab: NotchTab = .home
@@ -121,6 +123,17 @@ final class NotchManager: ObservableObject {
             UserDefaults.standard.set(lowBatteryAlertsEnabled, forKey: Self.lowBatteryAlertsEnabledKey)
         }
     }
+    @Published var fullscreenQuietEnabled: Bool {
+        didSet {
+            UserDefaults.standard.set(fullscreenQuietEnabled, forKey: Self.fullscreenQuietEnabledKey)
+            refreshFullscreenQuietState()
+            syncCollapsedMode()
+        }
+    }
+    @Published private(set) var isFullscreenOrSharing: Bool = false
+    var isQuietModeActive: Bool {
+        fullscreenQuietEnabled && isFullscreenOrSharing
+    }
     @Published var isEditingText: Bool = false
     @Published var isDragTargeted: Bool = false
     @Published var toastMessage: String?
@@ -141,12 +154,14 @@ final class NotchManager: ObservableObject {
     let obsidian = ObsidianService()
     let clipboard = ClipboardService()
     let system = SystemMonitorService()
-    let ai = AIService()
-    let terminal = TerminalService()
+    let ai: AIService
+    let terminal: TerminalService
     let hardware = HardwareStatusService()
     let cameraMirror = CameraMirrorService()
 
     var onOpenFullSettings: (() -> Void)?
+
+    private let hookToken: String
 
     private var panel: NotchPanel?
     private var updateTrackingRect: (() -> Void)?
@@ -170,11 +185,18 @@ final class NotchManager: ObservableObject {
     private var menuEndObserver: NSObjectProtocol?
     private var workspaceSleepObservers: [NSObjectProtocol] = []
     private var distributedLockObservers: [NSObjectProtocol] = []
+    private var workspaceFullscreenObservers: [NSObjectProtocol] = []
+    private var screenParamObserver: NSObjectProtocol?
+    private var fullscreenCheckTask: Task<Void, Never>?
     private var isScreenSleeping: Bool = false
     private var isScreenLocked: Bool = false
     private var lastNonExpandedMode: NotchMode = .idle
 
     init() {
+        let token = HookTokenStore.loadOrCreateToken()
+        self.hookToken = token
+        self.ai = AIService(hookToken: token)
+        self.terminal = TerminalService(hookToken: token)
         self.alertSoundsEnabled = UserDefaults.standard.object(forKey: Self.alertSoundsKey) as? Bool ?? true
         self.showPausedPomodoroInNotch = UserDefaults.standard.object(forKey: Self.showPausedPomodoroKey) as? Bool ?? true
         self.ramAlertEnabled = UserDefaults.standard.object(forKey: Self.ramAlertEnabledKey) as? Bool ?? true
@@ -212,6 +234,7 @@ final class NotchManager: ObservableObject {
         self.headphonesCardEnabled = UserDefaults.standard.object(forKey: Self.headphonesCardEnabledKey) as? Bool ?? true
         self.chargingCardEnabled = UserDefaults.standard.object(forKey: Self.chargingCardEnabledKey) as? Bool ?? true
         self.lowBatteryAlertsEnabled = UserDefaults.standard.object(forKey: Self.lowBatteryAlertsEnabledKey) as? Bool ?? true
+        self.fullscreenQuietEnabled = UserDefaults.standard.object(forKey: Self.fullscreenQuietEnabledKey) as? Bool ?? true
         if let savedShortcutsData = UserDefaults.standard.data(forKey: Self.shortcutBindingsKey),
            let decoded = try? JSONDecoder().decode([ShortcutAction: GlobalShortcut].self, from: savedShortcutsData) {
             self.shortcutBindings = decoded
@@ -237,8 +260,11 @@ final class NotchManager: ObservableObject {
             NotificationCenter.default.removeObserver(menuEndObserver)
         }
         let workspaceCenter = NSWorkspace.shared.notificationCenter
-        for observer in workspaceSleepObservers {
+        for observer in workspaceSleepObservers + workspaceFullscreenObservers {
             workspaceCenter.removeObserver(observer)
+        }
+        if let screenParamObserver {
+            NotificationCenter.default.removeObserver(screenParamObserver)
         }
         let distributedCenter = DistributedNotificationCenter.default()
         for observer in distributedLockObservers {
@@ -257,6 +283,7 @@ final class NotchManager: ObservableObject {
         observeScreenChanges()
         observeMenuTracking()
         observeDisplaySleepAndLock()
+        observeFullscreenAndScreenShare()
         syncCursorScreenMonitor()
         registerGlobalHotKeys()
         startServices()
@@ -273,6 +300,7 @@ final class NotchManager: ObservableObject {
         music.stop()
         calendar.stop()
         clipboard.stop()
+        filesTray.stopScreenshotWatcher()
     }
 
     private func startServices() {
@@ -311,6 +339,8 @@ final class NotchManager: ObservableObject {
         }
 
         music.$track
+            .map { $0?.isPlaying == true }
+            .removeDuplicates()
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in
                 self?.syncCollapsedMode()
@@ -327,6 +357,13 @@ final class NotchManager: ObservableObject {
         music.start()
         calendar.start()
         clipboard.start()
+        filesTray.onAutoCapturedScreenshot = { [weak self] _ in
+            guard let self else { return }
+            if self.mode.isExpanded {
+                self.showToast("Screenshot added to Shelf")
+            }
+        }
+        filesTray.startScreenshotWatcher()
         system.start()
         ai.start()
         hardware.start()
@@ -358,6 +395,9 @@ final class NotchManager: ObservableObject {
         system.setSystemTabVisible(newMode.isExpanded && !isShowingInlineSettings && activeTab == .system)
         if newMode.isExpanded {
             calendar.refreshIfStale()
+            if activeTab == .files {
+                filesTray.ensureScreenshotWatcherActive()
+            }
         }
 
         let effectiveSubView: HomeSubView = (newMode.isExpanded && isShowingInlineSettings) ? .overview : homeSubView
@@ -382,6 +422,8 @@ final class NotchManager: ObservableObject {
         system.setSystemTabVisible(targetMode.isExpanded && tab == .system)
         if tab == .home {
             calendar.refreshIfStale()
+        } else if tab == .files {
+            filesTray.ensureScreenshotWatcherActive()
         }
         applyPanelFrame(for: targetMode, tab: tab, subView: homeSubView) {
             isShowingInlineSettings = false
@@ -542,12 +584,22 @@ final class NotchManager: ObservableObject {
     }
 
     func handleIncomingURL(_ url: URL) {
-        guard let event = AIActivityLogic.parseIncomingURL(url) else { return }
-        ai.handleEvent(event)
+        if let event = AIActivityLogic.parseIncomingURL(url, expectedToken: hookToken) {
+            ai.handleEvent(event)
+            return
+        }
+        if let terminalEvent = TerminalSessionLogic.parseTerminalURL(url, expectedToken: hookToken) {
+            triggerTerminalCommandAlert(terminalEvent)
+        }
     }
 
     func openAgentFromAlert(_ agent: AIAgentKind) {
         ai.openAgentApp(agent)
+        dismissActiveAlert()
+    }
+
+    func openTerminalFromAlert(_ appName: String?) {
+        terminal.activateTerminalApp(named: appName)
         dismissActiveAlert()
     }
 
@@ -563,6 +615,7 @@ final class NotchManager: ObservableObject {
     }
 
     func triggerAIFinishedAlert(agent: AIAgentKind) {
+        guard !isQuietModeActive else { return }
         if alertSoundsEnabled {
             NSSound(named: NSSound.Name("Glass"))?.play()
         }
@@ -575,8 +628,26 @@ final class NotchManager: ObservableObject {
         syncCollapsedMode()
     }
 
+    func triggerTerminalCommandAlert(_ event: TerminalCommandEvent) {
+        guard !isQuietModeActive else { return }
+        if alertSoundsEnabled {
+            NSSound(named: NSSound.Name(event.succeeded ? "Glass" : "Basso"))?.play()
+        }
+        activeAlert = .terminalCommandFinished(
+            command: event.command,
+            exitCode: event.exitCode,
+            durationSeconds: event.durationSeconds,
+            appName: event.appName
+        )
+        scheduleAlertAutoDismiss(after: 5.0)
+        if mode.isExpanded {
+            showToast(event.succeeded ? "\(event.command) finished" : "\(event.command) failed")
+        }
+        syncCollapsedMode()
+    }
+
     func triggerHeadphonesConnectedAlert(_ status: HeadphoneStatus) {
-        guard headphonesCardEnabled else { return }
+        guard headphonesCardEnabled, !isQuietModeActive else { return }
         activeAlert = .headphonesConnected(
             name: status.name,
             batteryPercent: status.batteryPercent,
@@ -590,7 +661,7 @@ final class NotchManager: ObservableObject {
     }
 
     func triggerChargingConnectedAlert(_ status: BatteryStatus) {
-        guard chargingCardEnabled else { return }
+        guard chargingCardEnabled, !isQuietModeActive else { return }
         activeAlert = .chargingConnected(
             batteryPercent: status.percentage,
             etaText: status.formattedETA
@@ -603,7 +674,7 @@ final class NotchManager: ObservableObject {
     }
 
     func triggerLowBatteryAlert(percentage: Int, isCritical: Bool) {
-        guard lowBatteryAlertsEnabled else { return }
+        guard lowBatteryAlertsEnabled, (!isQuietModeActive || isCritical) else { return }
         if alertSoundsEnabled {
             NSSound(named: NSSound.Name("Funk"))?.play()
         }
@@ -616,7 +687,7 @@ final class NotchManager: ObservableObject {
     }
 
     func triggerHeadphoneLowBatteryAlert(_ status: HeadphoneStatus, isCritical: Bool) {
-        guard lowBatteryAlertsEnabled, let pct = status.batteryPercent else { return }
+        guard lowBatteryAlertsEnabled, (!isQuietModeActive || isCritical), let pct = status.batteryPercent else { return }
         if alertSoundsEnabled {
             NSSound(named: NSSound.Name("Funk"))?.play()
         }
@@ -1124,6 +1195,104 @@ final class NotchManager: ObservableObject {
         clipboard.setDisplayAsleep(asleep)
         system.setDisplayAsleep(asleep)
         calendar.setDisplayAsleep(asleep)
+        filesTray.setDisplayAsleep(asleep)
+        music.setDisplayAsleep(asleep)
+        hardware.setDisplayAsleep(asleep)
+        if !asleep {
+            refreshFullscreenQuietState()
+        }
+    }
+
+    private func observeFullscreenAndScreenShare() {
+        let workspaceCenter = NSWorkspace.shared.notificationCenter
+        let workspaceEvents: [Notification.Name] = [
+            NSWorkspace.activeSpaceDidChangeNotification,
+            NSWorkspace.didActivateApplicationNotification
+        ]
+        for name in workspaceEvents {
+            workspaceFullscreenObservers.append(
+                workspaceCenter.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                    Task { @MainActor [weak self] in
+                        self?.scheduleFullscreenQuietCheck()
+                    }
+                }
+            )
+        }
+
+        screenParamObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.didChangeScreenParametersNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.scheduleFullscreenQuietCheck()
+            }
+        }
+
+        refreshFullscreenQuietState()
+    }
+
+    private func scheduleFullscreenQuietCheck() {
+        fullscreenCheckTask?.cancel()
+        fullscreenCheckTask = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(200))
+            guard !Task.isCancelled else { return }
+            self?.refreshFullscreenQuietState()
+        }
+    }
+
+    private func refreshFullscreenQuietState() {
+        guard fullscreenQuietEnabled, !isDisplayAsleep else {
+            if isFullscreenOrSharing {
+                isFullscreenOrSharing = false
+                syncCollapsedMode()
+            }
+            return
+        }
+
+        let sf = geometry.screenFrame
+        let primaryMaxY = (NSScreen.screens.first { $0.frame.origin == .zero } ?? NSScreen.screens.first)?.frame.maxY ?? sf.maxY
+        let cgScreenFrame = CGRect(x: sf.minX, y: primaryMaxY - sf.maxY, width: sf.width, height: sf.height)
+        let selfPID = ProcessInfo.processInfo.processIdentifier
+        let frontPID = NSWorkspace.shared.frontmostApplication?.processIdentifier ?? -1
+
+        var frontmostBounds: [CGRect] = []
+        var hasMenuBar = false
+        var owners: [String] = []
+
+        if let infoList = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] {
+            for info in infoList {
+                let owner = info[kCGWindowOwnerName as String] as? String ?? ""
+                if !owner.isEmpty {
+                    owners.append(owner)
+                }
+                guard let boundsDict = info[kCGWindowBounds as String] as? NSDictionary,
+                      let bounds = CGRect(dictionaryRepresentation: boundsDict) else {
+                    continue
+                }
+                let layer = info[kCGWindowLayer as String] as? Int ?? 0
+                let pid = info[kCGWindowOwnerPID as String] as? Int32 ?? -1
+
+                if owner == "Window Server", layer == 24, bounds.intersects(cgScreenFrame) {
+                    hasMenuBar = true
+                } else if layer == 0, pid == frontPID, pid != selfPID, bounds.intersects(cgScreenFrame) {
+                    frontmostBounds.append(bounds)
+                }
+            }
+        }
+
+        let quiet = DisplayQuietLogic.isFullscreenOrScreenSharing(
+            frontmostWindowBounds: frontmostBounds,
+            hasMenuBarOnScreen: hasMenuBar,
+            screenFrame: cgScreenFrame,
+            notchHeight: geometry.notchSafeTopHeight,
+            activeWindowOwners: owners
+        )
+
+        if quiet != isFullscreenOrSharing {
+            isFullscreenOrSharing = quiet
+            syncCollapsedMode()
+        }
     }
 
     private func refreshGeometry() {
