@@ -65,10 +65,18 @@ struct NotchExpandedView: View {
                         .font(.system(size: 11, weight: manager.isShowingInlineSettings ? .semibold : .medium))
                         .foregroundStyle(manager.isShowingInlineSettings ? NotchColors.textPrimary : NotchColors.textSecondary)
                         .frame(width: 24, height: 22)
+                        .overlay(alignment: .topTrailing) {
+                            if manager.availableUpdateVersion != nil {
+                                Circle()
+                                    .fill(NotchColors.accentPrimary)
+                                    .frame(width: 6, height: 6)
+                                    .offset(x: -3, y: 3)
+                            }
+                        }
                 }
                 .buttonStyle(NotchInteractiveButtonStyle(cornerRadius: 7, isSelected: manager.isShowingInlineSettings))
-                .accessibilityLabel("Settings")
-                .help("Notch & Hardware Card Settings")
+                .accessibilityLabel(manager.availableUpdateVersion.map { "Settings (Update v\($0) available)" } ?? "Settings")
+                .help(manager.availableUpdateVersion.map { "Notch & Hardware Card Settings (Update v\($0) available)" } ?? "Notch & Hardware Card Settings")
             }
             .frame(maxWidth: .infinity, alignment: .trailing)
         }

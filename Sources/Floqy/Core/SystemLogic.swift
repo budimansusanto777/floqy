@@ -214,6 +214,16 @@ enum UpdateLogic {
     static let latestReleaseAPIURL = URL(string: "https://api.github.com/repos/budimansusanto777/floqy/releases/latest")!
     static let releasesPageURL = URL(string: "https://github.com/budimansusanto777/floqy/releases/latest")!
     static let repoPathPrefix = "/budimansusanto777/floqy/"
+    static let autoCheckInterval: TimeInterval = 24 * 60 * 60
+
+    static func shouldAutoCheckForUpdates(
+        lastCheckedAt: Date?,
+        now: Date = Date(),
+        minimumInterval: TimeInterval = autoCheckInterval
+    ) -> Bool {
+        guard let lastCheckedAt else { return true }
+        return now.timeIntervalSince(lastCheckedAt) >= minimumInterval
+    }
 
     private struct GitHubReleasePayload: Decodable {
         struct Asset: Decodable {

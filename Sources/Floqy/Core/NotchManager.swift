@@ -43,6 +43,8 @@ final class NotchManager: ObservableObject {
     private static let chargingCardEnabledKey = "floqy.hardware.chargingCardEnabled"
     private static let lowBatteryAlertsEnabledKey = "floqy.hardware.lowBatteryAlertsEnabled"
     private static let fullscreenQuietEnabledKey = "floqy.notch.fullscreenQuietEnabled"
+    private static let lastUpdateCheckKey = "floqy.updates.lastAutoCheckAt"
+    private static let lastNotifiedUpdateVersionKey = "floqy.updates.lastNotifiedVersion"
     private static let shortcutBindingsKey = "floqy.shortcuts.bindings"
 
     @Published var mode: NotchMode = .idle {
@@ -367,6 +369,11 @@ final class NotchManager: ObservableObject {
         system.start()
         ai.start()
         hardware.start()
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(15))
+            guard !Task.isCancelled else { return }
+            self?.checkForUpdatesIfDue()
+        }
     }
 
     // MARK: - State Transitions
@@ -398,6 +405,8 @@ final class NotchManager: ObservableObject {
             if activeTab == .files {
                 filesTray.ensureScreenshotWatcherActive()
             }
+            checkForUpdatesIfDue()
+            maybeNotifyAvailableUpdate()
         }
 
         let effectiveSubView: HomeSubView = (newMode.isExpanded && isShowingInlineSettings) ? .overview : homeSubView
@@ -1200,6 +1209,7 @@ final class NotchManager: ObservableObject {
         hardware.setDisplayAsleep(asleep)
         if !asleep {
             refreshFullscreenQuietState()
+            checkForUpdatesIfDue()
         }
     }
 
@@ -1437,10 +1447,36 @@ final class NotchManager: ObservableObject {
 
     // MARK: - Software Updates
 
-    func checkForUpdates(presentAlert: Bool = false) {
+    var availableUpdateVersion: String? {
+        if case .updateAvailable(let release) = updateStatus {
+            return release.version
+        }
+        return nil
+    }
+
+    func checkForUpdatesIfDue(now: Date = Date()) {
+        guard !isDisplayAsleep, !updateStatus.isBusy, updateCheckTask == nil else { return }
+        let lastChecked = UserDefaults.standard.object(forKey: Self.lastUpdateCheckKey) as? Date
+        guard UpdateLogic.shouldAutoCheckForUpdates(lastCheckedAt: lastChecked, now: now) else { return }
+        checkForUpdates(presentAlert: false, silent: true)
+    }
+
+    private func maybeNotifyAvailableUpdate() {
+        guard !isQuietModeActive, case .updateAvailable(let release) = updateStatus else { return }
+        let lastNotified = UserDefaults.standard.string(forKey: Self.lastNotifiedUpdateVersionKey)
+        guard lastNotified != release.version else { return }
+        UserDefaults.standard.set(release.version, forKey: Self.lastNotifiedUpdateVersionKey)
+        showToast("Floqy v\(release.version) available in Settings")
+    }
+
+    func checkForUpdates(presentAlert: Bool = false, silent: Bool = false) {
         guard !updateStatus.isBusy else { return }
-        updateCheckTask?.cancel()
-        updateStatus = .checking
+        if silent && updateCheckTask != nil { return }
+        UserDefaults.standard.set(Date(), forKey: Self.lastUpdateCheckKey)
+        if !silent {
+            updateCheckTask?.cancel()
+            updateStatus = .checking
+        }
 
         let currentVersion = UpdateLogic.currentAppVersion()
         var request = URLRequest(
@@ -1480,9 +1516,19 @@ final class NotchManager: ObservableObject {
 
             guard let self else { return }
             self.updateCheckTask = nil
-            self.updateStatus = nextStatus
-            if presentAlert {
-                self.presentUpdateAlert(for: nextStatus, currentVersion: currentVersion)
+            if silent {
+                if case .failed = nextStatus {
+                    return
+                }
+                self.updateStatus = nextStatus
+                if self.mode.isExpanded {
+                    self.maybeNotifyAvailableUpdate()
+                }
+            } else {
+                self.updateStatus = nextStatus
+                if presentAlert {
+                    self.presentUpdateAlert(for: nextStatus, currentVersion: currentVersion)
+                }
             }
         }
     }

@@ -936,6 +936,21 @@ enum CoreSelfCheck {
 
         let updateAlertSize = NotchGeometry(screen: nil).shellSize(for: .alert(.updating(version: "1.3.0")))
         precondition(updateAlertSize.width == 396 && updateAlertSize.height >= 80, "Update alert shell dimensions mismatch")
+
+        let checkNow = Date(timeIntervalSince1970: 1_000_000)
+        precondition(UpdateLogic.shouldAutoCheckForUpdates(lastCheckedAt: nil, now: checkNow), "Nil lastCheckedAt must trigger auto check")
+        precondition(
+            !UpdateLogic.shouldAutoCheckForUpdates(lastCheckedAt: checkNow.addingTimeInterval(-23 * 3600), now: checkNow),
+            "23h elapsed must skip daily auto check"
+        )
+        precondition(
+            UpdateLogic.shouldAutoCheckForUpdates(lastCheckedAt: checkNow.addingTimeInterval(-24 * 3600), now: checkNow),
+            "24h elapsed must trigger daily auto check"
+        )
+        precondition(
+            !UpdateLogic.shouldAutoCheckForUpdates(lastCheckedAt: checkNow.addingTimeInterval(600), now: checkNow),
+            "Future lastCheckedAt must skip daily auto check"
+        )
     }
 
     private static func checkShortcutAndMirrorLogic() {

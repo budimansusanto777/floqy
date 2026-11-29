@@ -3,10 +3,11 @@ import SwiftUI
 
 /// Manages Floqy's macOS menu bar item (NSStatusItem) and quick-access menu.
 @MainActor
-final class StatusBarController: NSObject, NSWindowDelegate {
+final class StatusBarController: NSObject, NSWindowDelegate, NSMenuDelegate {
     private let statusItem: NSStatusItem
     private weak var notchManager: NotchManager?
     private var settingsWindow: NSWindow?
+    private var updateMenuItem: NSMenuItem?
 
     init(notchManager: NotchManager) {
         self.notchManager = notchManager
@@ -29,6 +30,7 @@ final class StatusBarController: NSObject, NSWindowDelegate {
         }
 
         let menu = NSMenu()
+        menu.delegate = self
 
         let toggleItem = NSMenuItem(
             title: "Toggle Floqy",
@@ -84,6 +86,7 @@ final class StatusBarController: NSObject, NSWindowDelegate {
         )
         updateItem.target = self
         menu.addItem(updateItem)
+        self.updateMenuItem = updateItem
 
         menu.addItem(.separator())
 
@@ -145,6 +148,14 @@ final class StatusBarController: NSObject, NSWindowDelegate {
 
     @objc private func checkForUpdates() {
         notchManager?.checkForUpdates(presentAlert: true)
+    }
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        if let version = notchManager?.availableUpdateVersion {
+            updateMenuItem?.title = "Update Available (v\(version))…"
+        } else {
+            updateMenuItem?.title = "Check for Updates…"
+        }
     }
 
     @objc private func quitApp() {
