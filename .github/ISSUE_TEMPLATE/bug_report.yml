@@ -1,0 +1,44 @@
+name: Bug Report
+description: Report a bug, crash, or visual glitch in Floqy
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: input
+    id: floqy_version
+    attributes:
+      label: Floqy version
+      placeholder: "e.g. 1.5.2"
+    validations:
+      required: true
+  - type: input
+    id: macos_version
+    attributes:
+      label: macOS version
+      placeholder: "e.g. macOS 15.3"
+    validations:
+      required: true
+  - type: input
+    id: display
+    attributes:
+      label: Mac model / display
+      placeholder: "e.g. MacBook Pro 14\" (built-in notch) or external monitor"
+    validations:
+      required: false
+  - type: textarea
+    id: what_happened
+    attributes:
+      label: What happened
+      description: Describe the bug and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Clear steps to reproduce the issue.
+      placeholder: |
+        1. Open Floqy...
+        2. Switch to tab...
+        3. Observe...
+    validations:
+      required: true
