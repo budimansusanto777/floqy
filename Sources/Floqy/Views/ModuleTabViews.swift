@@ -1017,7 +1017,61 @@ struct FilesTabView: View {
 
     private func fileTile(_ item: StagedFileItem) -> some View {
         let isSelected = filesTray.selectedItem?.id == item.id
-        return VStack(alignment: .leading, spacing: 3) {
+        return Group {
+            if item.kind == .image {
+                HStack(spacing: 7) {
+                    thumbnailPreview(for: item)
+                    tileDetailsColumn(for: item)
+                }
+                .onAppear {
+                    filesTray.ensureThumbnail(for: item)
+                }
+            } else {
+                tileDetailsColumn(for: item)
+            }
+        }
+        .padding(7)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: 8)
+                .fill(isSelected ? NotchColors.controlSelected : NotchColors.controlSubtle)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 8)
+                        .stroke(isSelected ? NotchColors.accentPrimary : NotchColors.cardBorder, lineWidth: 1)
+                )
+        )
+        .contentShape(RoundedRectangle(cornerRadius: 8))
+        .onTapGesture {
+            filesTray.selectedID = item.id
+        }
+        .onDrag {
+            NSItemProvider(object: item.url as NSURL)
+        }
+    }
+
+    private func thumbnailPreview(for item: StagedFileItem) -> some View {
+        Group {
+            if let thumb = filesTray.thumbnail(for: item.id) {
+                Image(nsImage: thumb)
+                    .resizable()
+                    .scaledToFill()
+            } else {
+                Image(systemName: "photo")
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(NotchColors.textSecondary)
+            }
+        }
+        .frame(width: 44, height: 44)
+        .background(NotchColors.controlSurface)
+        .clipShape(RoundedRectangle(cornerRadius: 6))
+        .overlay(
+            RoundedRectangle(cornerRadius: 6)
+                .stroke(NotchColors.cardBorder, lineWidth: 1)
+        )
+    }
+
+    private func tileDetailsColumn(for item: StagedFileItem) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 4) {
                 Text(item.kind.rawValue)
                     .font(.system(size: 9, weight: .bold, design: .monospaced))
@@ -1050,23 +1104,7 @@ struct FilesTabView: View {
                 .foregroundStyle(NotchColors.textSecondary)
                 .lineLimit(1)
         }
-        .padding(7)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: 8)
-                .fill(isSelected ? NotchColors.controlSelected : NotchColors.controlSubtle)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 8)
-                        .stroke(isSelected ? NotchColors.accentPrimary : NotchColors.cardBorder, lineWidth: 1)
-                )
-        )
-        .contentShape(RoundedRectangle(cornerRadius: 8))
-        .onTapGesture {
-            filesTray.selectedID = item.id
-        }
-        .onDrag {
-            NSItemProvider(object: item.url as NSURL)
-        }
     }
 }
 

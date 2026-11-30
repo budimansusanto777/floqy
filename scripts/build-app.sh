@@ -14,23 +14,32 @@ echo "==> Building ${APP_NAME} (${BUILD_CONFIG})..."
 cd "${ROOT_DIR}"
 
 if [[ "${BUILD_CONFIG}" == "release" ]]; then
-  swift build -c release
-  BIN_PATH="$(swift build -c release --show-bin-path)/${APP_NAME}"
+  swift build -c release --arch arm64
+  swift build -c release --arch x86_64
+  ARM_BIN="$(swift build -c release --arch arm64 --show-bin-path)/${APP_NAME}"
+  X86_BIN="$(swift build -c release --arch x86_64 --show-bin-path)/${APP_NAME}"
+  if [[ ! -f "${ARM_BIN}" || ! -f "${X86_BIN}" ]]; then
+    echo "Error: Built release binaries not found (${ARM_BIN}, ${X86_BIN})" >&2
+    exit 1
+  fi
 else
   swift build
   BIN_PATH="$(swift build --show-bin-path)/${APP_NAME}"
-fi
-
-if [[ ! -f "${BIN_PATH}" ]]; then
-  echo "Error: Built binary not found at ${BIN_PATH}" >&2
-  exit 1
+  if [[ ! -f "${BIN_PATH}" ]]; then
+    echo "Error: Built binary not found at ${BIN_PATH}" >&2
+    exit 1
+  fi
 fi
 
 echo "==> Packaging ${APP_NAME}.app..."
 rm -rf "${APP_DIR}"
 mkdir -p "${MACOS_DIR}" "${RESOURCES_DIR}"
 
-cp "${BIN_PATH}" "${MACOS_DIR}/${APP_NAME}"
+if [[ "${BUILD_CONFIG}" == "release" ]]; then
+  lipo -create "${ARM_BIN}" "${X86_BIN}" -output "${MACOS_DIR}/${APP_NAME}"
+else
+  cp "${BIN_PATH}" "${MACOS_DIR}/${APP_NAME}"
+fi
 chmod +x "${MACOS_DIR}/${APP_NAME}"
 
 if [[ "${BUILD_CONFIG}" == "release" ]] && command -v strip >/dev/null 2>&1; then

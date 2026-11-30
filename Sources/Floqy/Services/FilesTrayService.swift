@@ -31,6 +31,7 @@ final class FilesTrayService: ObservableObject {
     @Published private(set) var items: [StagedFileItem] = []
     @Published var selectedID: UUID?
     @Published private(set) var isProcessing: Bool = false
+    @Published private(set) var thumbnails: [UUID: NSImage] = [:]
 
     var onAutoCapturedScreenshot: ((StagedFileItem) -> Void)?
 
@@ -38,6 +39,7 @@ final class FilesTrayService: ObservableObject {
     private var screenshotWatcherSource: DispatchSourceFileSystemObject?
     private var watchedDirectoryURL: URL?
     private var knownScreenshotNames: Set<String> = []
+    private var pendingThumbnailIDs: Set<UUID> = []
     private var screenshotScanTask: Task<Void, Never>?
     private var isDisplayAsleep = false
 
@@ -115,6 +117,8 @@ final class FilesTrayService: ObservableObject {
         isDisplayAsleep = asleep
         if asleep {
             stopScreenshotWatcher(clearKnownNames: false)
+            thumbnails.removeAll()
+            pendingThumbnailIDs.removeAll()
         } else {
             startScreenshotWatcher()
         }
@@ -190,6 +194,8 @@ final class FilesTrayService: ObservableObject {
         if items.count > 12 {
             for dropped in items.dropFirst(12) {
                 cleanupManagedTempFile(dropped.url)
+                thumbnails.removeValue(forKey: dropped.id)
+                pendingThumbnailIDs.remove(dropped.id)
             }
             items = Array(items.prefix(12))
         }
@@ -198,10 +204,47 @@ final class FilesTrayService: ObservableObject {
         }
     }
 
+    func thumbnail(for id: UUID) -> NSImage? {
+        thumbnails[id]
+    }
+
+    func ensureThumbnail(for item: StagedFileItem) {
+        guard item.kind == .image,
+              thumbnails[item.id] == nil,
+              !pendingThumbnailIDs.contains(item.id),
+              !isDisplayAsleep else {
+            return
+        }
+
+        let itemID = item.id
+        let fileURL = item.url
+        pendingThumbnailIDs.insert(itemID)
+
+        Task { [weak self] in
+            let cgImage = await Task.detached(priority: .utility) {
+                Self.decodeThumbnailCGImage(at: fileURL, maxPixelSize: 96)
+            }.value
+
+            guard let self else { return }
+            self.pendingThumbnailIDs.remove(itemID)
+            guard !self.isDisplayAsleep,
+                  self.items.contains(where: { $0.id == itemID }),
+                  let cgImage else {
+                return
+            }
+            self.thumbnails[itemID] = NSImage(
+                cgImage: cgImage,
+                size: NSSize(width: cgImage.width, height: cgImage.height)
+            )
+        }
+    }
+
     func remove(_ id: UUID) {
         if let removed = items.first(where: { $0.id == id }) {
             cleanupManagedTempFile(removed.url)
         }
+        thumbnails.removeValue(forKey: id)
+        pendingThumbnailIDs.remove(id)
         items.removeAll { $0.id == id }
         if selectedID == id {
             selectedID = items.first?.id
@@ -212,6 +255,8 @@ final class FilesTrayService: ObservableObject {
         for item in items {
             cleanupManagedTempFile(item.url)
         }
+        thumbnails.removeAll()
+        pendingThumbnailIDs.removeAll()
         items.removeAll()
         selectedID = nil
     }
@@ -482,5 +527,21 @@ final class FilesTrayService: ObservableObject {
         }
 
         return pageTexts.joined(separator: "\n\n")
+    }
+
+    private nonisolated static func decodeThumbnailCGImage(at url: URL, maxPixelSize: Int) -> CGImage? {
+        autoreleasepool {
+            let sourceOptions = [kCGImageSourceShouldCache: false] as CFDictionary
+            guard let source = CGImageSourceCreateWithURL(url as CFURL, sourceOptions) else {
+                return nil
+            }
+            let thumbOptions: [CFString: Any] = [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceShouldCacheImmediately: true,
+                kCGImageSourceThumbnailMaxPixelSize: maxPixelSize
+            ]
+            return CGImageSourceCreateThumbnailAtIndex(source, 0, thumbOptions as CFDictionary)
+        }
     }
 }
