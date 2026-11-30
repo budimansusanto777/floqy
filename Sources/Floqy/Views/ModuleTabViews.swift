@@ -616,22 +616,26 @@ struct HomeTabView: View {
                     .foregroundStyle(NotchColors.textPrimary)
                 Spacer()
             }
-            Text("Connect macOS Calendar to sync Google, iCloud, and Exchange/Teams.")
+            Text("Connect macOS Calendar to sync Google, iCloud, and Exchange.")
                 .font(.system(size: 11))
                 .foregroundStyle(NotchColors.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
-            Button {
-                calendar.requestAccess()
-            } label: {
-                Text("Connect")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(NotchColors.notchBackground)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 5)
-                    .background(RoundedRectangle(cornerRadius: 7).fill(NotchColors.accentPrimary))
+            HStack(spacing: 6) {
+                Button {
+                    calendar.requestAccess()
+                } label: {
+                    Text("Connect")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(NotchColors.notchBackground)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(RoundedRectangle(cornerRadius: 7).fill(NotchColors.accentPrimary))
+                }
+                .buttonStyle(.plain)
+
+                addAccountButton
             }
-            .buttonStyle(.plain)
 
         case .denied, .restricted:
             Label("Calendar", systemImage: "calendar.badge.exclamationmark")
@@ -755,25 +759,58 @@ struct HomeTabView: View {
                     .lineLimit(1)
             }
         } else {
-            Label("Calendar", systemImage: "calendar")
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(NotchColors.textPrimary)
-            Text("No upcoming events in the next 7 days.")
+            HStack(spacing: 6) {
+                Label("Calendar", systemImage: "calendar")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(NotchColors.textPrimary)
+                Spacer()
+                Button {
+                    manager.setHomeSubView(.calendar)
+                } label: {
+                    Text("Month")
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundStyle(NotchColors.textSecondary)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                }
+                .buttonStyle(NotchInteractiveButtonStyle(cornerRadius: 5))
+                .accessibilityLabel("Open Calendar view")
+                Button {
+                    calendar.forceRefresh()
+                } label: {
+                    Image(systemName: "arrow.clockwise")
+                        .font(.system(size: 9.5, weight: .semibold))
+                        .foregroundStyle(NotchColors.textSecondary)
+                        .frame(width: 20, height: 18)
+                }
+                .buttonStyle(NotchInteractiveButtonStyle(cornerRadius: 5))
+                .accessibilityLabel("Refresh calendar")
+            }
+            Text("No upcoming events in the next 7 days. Link Google or Exchange in System Settings.")
                 .font(.system(size: 11))
                 .foregroundStyle(NotchColors.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
-            Button {
-                calendar.forceRefresh()
-            } label: {
-                Text("Refresh")
-                    .font(.system(size: 10.5, weight: .medium))
-                    .foregroundStyle(NotchColors.accentPrimary)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-            }
-            .buttonStyle(NotchInteractiveButtonStyle(cornerRadius: 6))
+            addAccountButton
         }
+    }
+
+    private var addAccountButton: some View {
+        Button {
+            calendar.openInternetAccountsSettings()
+        } label: {
+            HStack(spacing: 4) {
+                Text("Add Account")
+                Image(systemName: "arrow.up.right")
+                    .font(.system(size: 9, weight: .semibold))
+            }
+            .font(.system(size: 10.5, weight: .semibold))
+            .foregroundStyle(NotchColors.textPrimary)
+            .padding(.horizontal, 9)
+            .padding(.vertical, 4.5)
+        }
+        .buttonStyle(NotchInteractiveButtonStyle(cornerRadius: 7))
+        .help("Open System Settings > Internet Accounts")
     }
 
     private func nextEventSubtitle(for event: CalendarEventItem) -> String {

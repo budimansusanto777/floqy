@@ -285,4 +285,17 @@ final class CalendarService: ObservableObject {
             NSWorkspace.shared.open(url)
         }
     }
+
+    func openInternetAccountsSettings() {
+        let candidates = [
+            "x-apple.systempreferences:com.apple.Internet-Accounts-Settings.extension",
+            "x-apple.systempreferences:com.apple.preferences.internetaccounts",
+            "x-apple.systempreferences:"
+        ]
+        for raw in candidates {
+            if let url = URL(string: raw), NSWorkspace.shared.open(url) {
+                return
+            }
+        }
+    }
 }
