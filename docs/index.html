@@ -1,0 +1,2296 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Floqy for macOS | Hardware Notch Command Hub</title>
+  <meta name="description" content="Floqy turns the MacBook hardware notch into six symmetrical workspace wings, five idle companions, and live activity controls in pure native Swift." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700;12..96,800&family=Chivo+Mono:wght@400;500;600&family=Host+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg-ground: #090A0D;
+      --bg-surface: #111318;
+      --bg-elevated: #171A21;
+      --bg-bezel: #020304;
+      --border-subtle: #252932;
+      --border-control: #4A5263;
+      --text-primary: #F5F7FA;
+      --text-secondary: #B5BDC9;
+      --text-muted: #9CA6B5;
+      --accent: #38BDF8;
+      --accent-hover: #7DD3FC;
+      --accent-ink: #06131C;
+      --status-green: #4ADE80;
+      --status-amber: #FBBF24;
+      --radius-sm: 6px;
+      --radius-md: 12px;
+      --radius-lg: 18px;
+      --font-display: 'Bricolage Grotesque', -apple-system, BlinkMacSystemFont, sans-serif;
+      --font-sans: 'Host Grotesk', -apple-system, BlinkMacSystemFont, sans-serif;
+      --font-mono: 'Chivo Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+      --max-w: 1160px;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+
+    html {
+      scroll-behavior: smooth;
+      background: var(--bg-ground);
+      color: var(--text-primary);
+      font-family: var(--font-sans);
+      -webkit-font-smoothing: antialiased;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      line-height: 1.6;
+      background: var(--bg-ground);
+      color: var(--text-primary);
+      overflow-x: hidden;
+    }
+
+    ::selection { background: var(--accent); color: var(--accent-ink); }
+
+    ::-webkit-scrollbar { width: 10px; height: 10px; }
+    ::-webkit-scrollbar-track { background: var(--bg-ground); }
+    ::-webkit-scrollbar-thumb {
+      background: #2C323E;
+      border-radius: 999px;
+      border: 2px solid var(--bg-ground);
+    }
+    ::-webkit-scrollbar-thumb:hover { background: #464F61; }
+
+    a[href], button, summary, select, label[for] { cursor: pointer; }
+    button:disabled { cursor: not-allowed; opacity: 0.55; }
+
+    :focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+
+    .tabular { font-variant-numeric: tabular-nums; }
+    .mono { font-family: var(--font-mono); }
+
+    .container {
+      width: min(100% - 2rem, var(--max-w));
+      margin-inline: auto;
+    }
+
+    .skip-link {
+      position: absolute;
+      left: -9999px;
+      top: 0;
+      background: var(--accent);
+      color: var(--accent-ink);
+      padding: 10px 16px;
+      font-weight: 700;
+      z-index: 100;
+      border-radius: var(--radius-sm);
+    }
+    .skip-link:focus { left: 16px; top: 16px; }
+
+    /* Header Navigation (single frosted glass surface) */
+    .site-header {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      background: rgba(9, 10, 13, 0.86);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border-bottom: 1px solid var(--border-subtle);
+    }
+
+    .nav-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      min-height: 68px;
+    }
+
+    .brand-link {
+      display: inline-flex;
+      align-items: center;
+      gap: 11px;
+      text-decoration: none;
+      color: var(--text-primary);
+      font-family: var(--font-display);
+      font-weight: 700;
+      font-size: 1.2rem;
+      letter-spacing: -0.02em;
+      min-height: 44px;
+    }
+    .brand-icon { border-radius: 9px; display: block; flex-shrink: 0; }
+
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      list-style: none;
+      margin: 0;
+      padding: 0;
+    }
+    .nav-links a {
+      color: var(--text-secondary);
+      text-decoration: none;
+      font-size: 0.94rem;
+      font-weight: 500;
+      padding: 10px 12px;
+      min-height: 44px;
+      display: inline-flex;
+      align-items: center;
+      border-radius: var(--radius-sm);
+      transition: color 0.16s ease, background-color 0.16s ease;
+    }
+    .nav-links a:hover { color: var(--text-primary); background: var(--bg-surface); }
+
+    .nav-actions { display: flex; align-items: center; gap: 10px; }
+
+    .btn-primary {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      background: var(--accent);
+      color: var(--accent-ink);
+      font-weight: 700;
+      font-size: 0.96rem;
+      text-decoration: none;
+      border: 1px solid var(--accent);
+      border-radius: var(--radius-sm);
+      padding: 12px 20px;
+      min-height: 46px;
+      transition: background-color 0.16s ease, transform 0.14s ease;
+    }
+    .btn-primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
+    .btn-primary:active { transform: translateY(1px); }
+
+    .btn-secondary {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      background: var(--bg-surface);
+      color: var(--text-primary);
+      font-weight: 600;
+      font-size: 0.95rem;
+      text-decoration: none;
+      border: 1px solid var(--border-control);
+      border-radius: var(--radius-sm);
+      padding: 12px 18px;
+      min-height: 46px;
+      transition: border-color 0.16s ease, background-color 0.16s ease;
+    }
+    .btn-secondary:hover { background: var(--bg-elevated); border-color: var(--text-secondary); }
+
+    .btn-nav-dmg { min-height: 44px; padding: 9px 15px; font-size: 0.88rem; }
+
+    .mobile-menu-btn {
+      display: none;
+      align-items: center;
+      gap: 8px;
+      min-height: 44px;
+      min-width: 44px;
+      padding: 8px 14px;
+      background: var(--bg-surface);
+      color: var(--text-primary);
+      border: 1px solid var(--border-control);
+      border-radius: var(--radius-sm);
+      font: inherit;
+      font-size: 0.9rem;
+      font-weight: 600;
+    }
+
+    .mobile-drawer {
+      display: none;
+      border-top: 1px solid var(--border-subtle);
+      background: var(--bg-surface);
+      padding: 14px 16px 18px;
+    }
+    .mobile-drawer[data-open="true"] { display: block; }
+    .mobile-drawer-links {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: grid;
+      gap: 6px;
+    }
+    .mobile-drawer-links a {
+      display: flex;
+      align-items: center;
+      min-height: 44px;
+      padding: 10px 12px;
+      color: var(--text-primary);
+      text-decoration: none;
+      border-radius: var(--radius-sm);
+      font-weight: 500;
+    }
+    .mobile-drawer-links a:hover { background: var(--bg-elevated); }
+
+    /* Hero + Faithful MacBook Bezel Specimen */
+    .hero-section {
+      padding: 48px 0 64px;
+      border-bottom: 1px solid var(--border-subtle);
+    }
+
+    .hero-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 0.92fr) minmax(0, 1.08fr);
+      gap: 40px;
+      align-items: center;
+    }
+
+    .hero-copy h1 {
+      font-family: var(--font-display);
+      font-size: clamp(2.35rem, 4.4vw, 3.85rem);
+      line-height: 1.03;
+      letter-spacing: -0.035em;
+      font-weight: 800;
+      margin: 0 0 18px;
+      text-wrap: balance;
+    }
+
+    .hero-lead {
+      font-size: 1.08rem;
+      line-height: 1.62;
+      color: var(--text-secondary);
+      max-width: 56ch;
+      margin: 0 0 26px;
+    }
+
+    .hero-cta-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+
+    .hero-meta-strip {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px 16px;
+      align-items: center;
+      font-family: var(--font-mono);
+      font-size: 0.8rem;
+      color: var(--text-muted);
+      margin-bottom: 14px;
+    }
+
+    .release-sync-note {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+      font-size: 0.84rem;
+      color: var(--text-muted);
+    }
+
+    .copy-hash-btn {
+      background: transparent;
+      border: 1px solid var(--border-subtle);
+      color: var(--text-secondary);
+      border-radius: var(--radius-sm);
+      padding: 8px 12px;
+      min-height: 44px;
+      font-family: var(--font-mono);
+      font-size: 0.78rem;
+      transition: border-color 0.15s ease, color 0.15s ease;
+    }
+    .copy-hash-btn:hover { border-color: var(--border-control); color: var(--text-primary); }
+
+    /* Hardware Bezel Stage (sourced from NotchTheme.swift + v1.5.4 views + Canvas companions) */
+    .specimen-shell {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-lg);
+      overflow: hidden;
+      box-shadow: 0 22px 48px rgba(0, 0, 0, 0.55);
+    }
+
+    .mac-screen-stage {
+      background: linear-gradient(180deg, #0B1220 0%, #090C14 55%, #07080B 100%);
+      border-bottom: 1px solid var(--border-subtle);
+      min-height: 332px;
+      padding: 0 14px 16px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      position: relative;
+    }
+
+    .notch-shell-wrap {
+      margin: 0 auto;
+      display: flex;
+      align-items: flex-start;
+      justify-content: center;
+      width: 100%;
+      max-width: 572px;
+      z-index: 2;
+    }
+
+    .concave-ear {
+      width: 14px;
+      height: 14px;
+      flex-shrink: 0;
+      display: block;
+      transition: fill 0.2s ease;
+    }
+
+    .notch-device {
+      --n-bg: #000000;
+      --n-card: rgba(255, 255, 255, 0.068);
+      --n-card-border: rgba(255, 255, 255, 0.11);
+      --n-subtle: rgba(255, 255, 255, 0.045);
+      --n-selected: rgba(255, 255, 255, 0.16);
+      --n-track: rgba(255, 255, 255, 0.18);
+      --n-text: #F5F5F7;
+      --n-text-sec: #B6BAC3;
+      --n-border: rgba(255, 255, 255, 0.14);
+      --n-accent: #38BDF8;
+      --n-accent-fg: #031522;
+      --n-healthy: #30D158;
+      --n-focus: #FF9F0A;
+      --n-warning: #FBBF24;
+      background: var(--n-bg);
+      color: var(--n-text);
+      border: 1px solid var(--n-border);
+      border-top: none;
+      border-radius: 0 0 18px 18px;
+      padding: 6px 12px 12px;
+      width: 100%;
+      transition: background-color 0.2s ease, color 0.2s ease, border-color 0.2s ease;
+    }
+
+    .notch-device[data-theme="midnight"] {
+      --n-bg: #0B101A;
+      --n-card: #131B2B;
+      --n-card-border: rgba(148, 163, 184, 0.22);
+      --n-subtle: rgba(148, 163, 184, 0.10);
+      --n-selected: rgba(56, 189, 248, 0.22);
+      --n-text: #F1F5F9;
+      --n-text-sec: #94A3B8;
+      --n-border: rgba(148, 163, 184, 0.28);
+      --n-accent: #38BDF8;
+      --n-accent-fg: #041522;
+    }
+
+    .notch-device[data-theme="white"] {
+      color-scheme: light;
+      --n-bg: #F7F7F8;
+      --n-card: #FFFFFF;
+      --n-card-border: rgba(0, 0, 0, 0.14);
+      --n-subtle: rgba(0, 0, 0, 0.045);
+      --n-selected: rgba(3, 105, 161, 0.14);
+      --n-track: rgba(0, 0, 0, 0.16);
+      --n-text: #161618;
+      --n-text-sec: #4B4E56;
+      --n-border: rgba(0, 0, 0, 0.22);
+      --n-accent: #0369A1;
+      --n-accent-fg: #FFFFFF;
+      --n-healthy: #15803D;
+      --n-focus: #B45309;
+      --n-warning: #B45309;
+    }
+
+    .notch-device[data-theme="sakura"] {
+      color-scheme: light;
+      --n-bg: #FDF2F6;
+      --n-card: #FFFFFF;
+      --n-card-border: rgba(190, 24, 93, 0.20);
+      --n-subtle: rgba(190, 24, 93, 0.06);
+      --n-selected: rgba(190, 24, 93, 0.14);
+      --n-track: rgba(190, 24, 93, 0.18);
+      --n-text: #2D1622;
+      --n-text-sec: #6C3E54;
+      --n-border: rgba(190, 24, 93, 0.26);
+      --n-accent: #BE185D;
+      --n-accent-fg: #FFFFFF;
+      --n-healthy: #15803D;
+      --n-focus: #9D174D;
+      --n-warning: #92400E;
+    }
+
+    .notch-device[data-theme="rose"] {
+      --n-bg: #170E15;
+      --n-card: #231620;
+      --n-card-border: rgba(244, 114, 182, 0.24);
+      --n-subtle: rgba(244, 114, 182, 0.10);
+      --n-selected: rgba(244, 114, 182, 0.22);
+      --n-track: rgba(244, 114, 182, 0.24);
+      --n-text: #FDF2F8;
+      --n-text-sec: #D6B4C8;
+      --n-border: rgba(244, 114, 182, 0.28);
+      --n-accent: #F472B6;
+      --n-accent-fg: #290818;
+    }
+
+    .notch-top-bezel {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+      align-items: center;
+      gap: 10px;
+      min-height: 36px;
+    }
+
+    .top-wing-slot {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      flex-wrap: wrap;
+      min-width: 0;
+    }
+    .top-wing-slot.right { justify-content: flex-end; }
+
+    .notch-camera {
+      width: 11px;
+      height: 11px;
+      border-radius: 50%;
+      background: #0F131A;
+      border: 2px solid #262E3C;
+      margin-inline: auto;
+      flex-shrink: 0;
+    }
+
+    .wing-pill {
+      font-size: 0.71rem;
+      font-family: var(--font-mono);
+      color: var(--n-text-sec);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .notch-body {
+      margin-top: 8px;
+      padding-top: 10px;
+      border-top: 1px solid var(--n-card-border);
+    }
+
+    .exp-tabbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      flex-wrap: wrap;
+      margin-bottom: 10px;
+    }
+
+    .exp-tab-group {
+      display: flex;
+      gap: 4px;
+      flex-wrap: wrap;
+    }
+
+    .notch-mini-tab {
+      background: transparent;
+      color: var(--n-text-sec);
+      border: 1px solid transparent;
+      border-radius: 6px;
+      padding: 5px 9px;
+      min-height: 36px;
+      font-size: 0.73rem;
+      font-weight: 600;
+      font-family: var(--font-sans);
+    }
+    .notch-mini-tab[aria-pressed="true"] {
+      background: var(--n-selected);
+      color: var(--n-text);
+      border-color: var(--n-card-border);
+    }
+
+    /* Inside Notch Cards matching v1.5.4 SwiftUI */
+    .notch-pane-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 0.94fr) minmax(0, 1.06fr);
+      gap: 8px;
+    }
+    .n-card {
+      background: var(--n-card);
+      border: 1px solid var(--n-card-border);
+      border-radius: 11px;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 0.76rem;
+    }
+    .n-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+    .n-title { font-weight: 700; font-size: 0.78rem; color: var(--n-text); }
+    .n-badge {
+      font-family: var(--font-mono);
+      font-size: 0.68rem;
+      font-weight: 600;
+      padding: 2px 7px;
+      border-radius: 5px;
+      background: var(--n-subtle);
+      border: 1px solid var(--n-card-border);
+      color: var(--n-accent);
+    }
+    .n-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 5px 8px;
+      border-radius: 7px;
+      background: var(--n-subtle);
+      border: 1px solid var(--n-card-border);
+      font-size: 0.72rem;
+    }
+    .n-muted { color: var(--n-text-sec); font-size: 0.71rem; line-height: 1.4; }
+    .n-btn-pill {
+      display: inline-block;
+      padding: 4px 10px;
+      border-radius: 6px;
+      font-size: 0.7rem;
+      font-weight: 700;
+      background: var(--n-accent);
+      color: var(--n-accent-fg);
+      border: none;
+    }
+    .n-btn-subtle {
+      display: inline-block;
+      padding: 4px 9px;
+      border-radius: 6px;
+      font-size: 0.7rem;
+      font-weight: 600;
+      background: var(--n-subtle);
+      border: 1px solid var(--n-card-border);
+      color: var(--n-text);
+    }
+    .n-music-split {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .n-album-art {
+      width: 48px;
+      height: 48px;
+      border-radius: 8px;
+      background: #1C2B3A;
+      border: 1px solid var(--n-card-border);
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+      color: #7DD3FC;
+      font-weight: 700;
+    }
+    .n-track-bar {
+      height: 4px;
+      border-radius: 4px;
+      background: var(--n-track);
+      overflow: hidden;
+    }
+    .n-track-fill { width: 58%; height: 100%; background: var(--n-accent); }
+    .n-tile-strip {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 5px;
+    }
+    .n-mini-tile {
+      background: var(--n-subtle);
+      border: 1px solid var(--n-card-border);
+      border-radius: 7px;
+      padding: 5px 6px;
+      font-family: var(--font-mono);
+      font-size: 0.67rem;
+      color: var(--n-text);
+      text-align: center;
+    }
+
+    .shelf-thumb-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 6px;
+    }
+    .shelf-tile {
+      background: var(--n-subtle);
+      border: 1px solid var(--n-card-border);
+      border-radius: 8px;
+      padding: 7px;
+      display: grid;
+      gap: 5px;
+    }
+    .shelf-thumb-box {
+      width: 34px;
+      height: 34px;
+      border-radius: 6px;
+      border: 1px solid var(--n-card-border);
+      background: #1B2332;
+      display: grid;
+      place-items: center;
+      font-family: var(--font-mono);
+      font-size: 0.64rem;
+      color: #93C5FD;
+    }
+
+    /* Canvas Companion Stage inside Notch */
+    .companion-stage {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 8px 6px;
+      min-height: 62px;
+    }
+    .companion-canvas-box {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .eyes-wrap { display: flex; gap: 8px; align-items: center; }
+    .eye-socket {
+      width: 24px;
+      height: 15px;
+      background: #FFFFFF;
+      border: 1px solid var(--n-border);
+      border-radius: 999px;
+      display: grid;
+      place-items: center;
+    }
+    .eye-pupil {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #090A0D;
+      transition: transform 0.08s linear;
+    }
+    #companion-canvas {
+      width: 68px;
+      height: 48px;
+      display: block;
+    }
+    #wave-canvas {
+      width: 72px;
+      height: 22px;
+      display: block;
+    }
+
+    .specimen-controls {
+      padding: 14px 16px;
+      display: grid;
+      gap: 12px;
+      background: var(--bg-surface);
+    }
+
+    .control-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .chip-group { display: flex; flex-wrap: wrap; gap: 6px; }
+    .seg-btn {
+      background: var(--bg-elevated);
+      color: var(--text-secondary);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-sm);
+      padding: 9px 13px;
+      min-height: 44px;
+      font-family: var(--font-sans);
+      font-size: 0.83rem;
+      font-weight: 600;
+      transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+    }
+    .seg-btn:hover { color: var(--text-primary); border-color: var(--border-control); }
+    .seg-btn[aria-pressed="true"] {
+      background: rgba(56, 189, 248, 0.14);
+      color: var(--accent);
+      border-color: var(--accent);
+    }
+
+    .theme-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.8rem;
+      color: var(--text-muted);
+    }
+    .theme-chip {
+      background: transparent;
+      color: var(--text-secondary);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-sm);
+      padding: 7px 11px;
+      min-height: 44px;
+      font-size: 0.78rem;
+      font-family: var(--font-sans);
+    }
+    .theme-chip[aria-pressed="true"] {
+      border-color: var(--accent);
+      color: var(--accent);
+      background: rgba(56, 189, 248, 0.08);
+    }
+
+    .specimen-video {
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      border-radius: 10px;
+      border: 1px solid var(--border-subtle);
+      background: #000000;
+      display: block;
+    }
+
+    .stage-caption {
+      font-size: 0.79rem;
+      color: var(--text-muted);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      padding-top: 12px;
+    }
+
+    /* Content Bands */
+    section.band {
+      padding: 68px 0;
+      border-bottom: 1px solid var(--border-subtle);
+    }
+
+    .section-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 16px;
+      margin-bottom: 28px;
+    }
+    .section-head h2 {
+      font-family: var(--font-display);
+      font-size: clamp(1.75rem, 3vw, 2.4rem);
+      letter-spacing: -0.03em;
+      line-height: 1.1;
+      margin: 0;
+    }
+    .section-head p {
+      margin: 0;
+      color: var(--text-secondary);
+      max-width: 58ch;
+      font-size: 1rem;
+    }
+
+    /* Section 2: Wing Reference Overview */
+    .wings-summary-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 24px;
+      align-items: start;
+    }
+
+    .wing-column {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-md);
+      padding: 24px;
+      display: grid;
+      gap: 16px;
+    }
+
+    .wing-col-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      padding-bottom: 12px;
+      border-bottom: 1px solid var(--border-subtle);
+    }
+    .wing-col-head h3 {
+      margin: 0;
+      font-family: var(--font-display);
+      font-size: 1.35rem;
+      letter-spacing: -0.02em;
+    }
+    .wing-side-label { font-family: var(--font-mono); font-size: 0.8rem; color: var(--accent); }
+
+    .wing-list {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: grid;
+      gap: 14px;
+    }
+    .wing-list li {
+      border-bottom: 1px solid var(--border-subtle);
+      padding-bottom: 14px;
+      font-size: 0.94rem;
+      color: var(--text-secondary);
+    }
+    .wing-list li:last-child {
+      border-bottom: none;
+      padding-bottom: 0;
+    }
+    .wing-row-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 8px;
+      margin-bottom: 4px;
+    }
+    .wing-row-top strong {
+      color: var(--text-primary);
+      font-size: 1rem;
+    }
+    .wing-hotkey { font-family: var(--font-mono); font-size: 0.78rem; color: var(--accent); }
+
+    .shortcut-strip {
+      margin-top: 22px;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-md);
+      padding: 18px 22px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+    }
+    .kbd-list { display: flex; flex-wrap: wrap; gap: 14px 22px; font-size: 0.88rem; color: var(--text-secondary); }
+    kbd {
+      font-family: var(--font-mono);
+      font-size: 0.8rem;
+      background: var(--bg-elevated);
+      border: 1px solid var(--border-control);
+      border-radius: 5px;
+      padding: 3px 7px;
+      color: var(--text-primary);
+      margin-right: 6px;
+    }
+
+    /* Section 3: Install & Permissions */
+    .trust-split {
+      display: grid;
+      grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.05fr);
+      gap: 28px;
+      align-items: start;
+    }
+    .install-panel, .perm-panel {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-md);
+      padding: 26px;
+    }
+    .install-steps {
+      margin: 16px 0 22px;
+      padding-left: 20px;
+      display: grid;
+      gap: 12px;
+      color: var(--text-secondary);
+      font-size: 0.96rem;
+    }
+    .install-steps strong { color: var(--text-primary); }
+    .source-build-box {
+      border-top: 1px solid var(--border-subtle);
+      padding-top: 18px;
+      margin-top: 18px;
+    }
+    .code-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      background: #07080B;
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-sm);
+      padding: 12px 14px;
+      margin-top: 10px;
+      font-family: var(--font-mono);
+      font-size: 0.8rem;
+      color: var(--text-secondary);
+      overflow-x: auto;
+    }
+
+    .perm-table-wrap { overflow-x: auto; margin-top: 14px; }
+    .perm-table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+    .perm-table th {
+      text-align: left;
+      padding: 10px 8px;
+      border-bottom: 1px solid var(--border-control);
+      color: var(--text-muted);
+      font-weight: 600;
+      font-size: 0.8rem;
+      font-family: var(--font-mono);
+    }
+    .perm-table td {
+      padding: 12px 8px;
+      border-bottom: 1px solid var(--border-subtle);
+      color: var(--text-secondary);
+      vertical-align: top;
+    }
+    .perm-table td:first-child { color: var(--text-primary); font-weight: 600; }
+
+    .privacy-guarantees { margin-top: 18px; display: grid; gap: 10px; font-size: 0.9rem; color: var(--text-secondary); }
+    .privacy-guarantees p {
+      margin: 0;
+      background: var(--bg-elevated);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-sm);
+      padding: 11px 14px;
+    }
+
+    /* Section 4: Latest Release Only */
+    .release-banner-state {
+      margin-bottom: 16px;
+      padding: 12px 16px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border-subtle);
+      background: var(--bg-surface);
+      font-size: 0.88rem;
+      color: var(--text-secondary);
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+    }
+    .release-banner-state[hidden] { display: none; }
+
+    .release-entry {
+      background: #0F151D;
+      border: 1px solid var(--accent);
+      border-radius: var(--radius-md);
+      padding: 26px;
+    }
+    .release-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      padding-bottom: 16px;
+      border-bottom: 1px solid var(--border-subtle);
+      margin-bottom: 16px;
+    }
+    .release-id { display: flex; flex-wrap: wrap; align-items: baseline; gap: 12px; }
+    .release-tag { font-family: var(--font-mono); font-size: 1.35rem; font-weight: 600; color: var(--text-primary); }
+    .release-date { font-family: var(--font-mono); font-size: 0.84rem; color: var(--text-muted); }
+    .latest-label {
+      font-family: var(--font-mono);
+      font-size: 0.74rem;
+      font-weight: 600;
+      color: var(--accent);
+      border: 1px solid var(--accent);
+      border-radius: 4px;
+      padding: 2px 8px;
+    }
+    .release-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+    .release-dmg-link {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      min-height: 44px;
+      padding: 9px 16px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--accent);
+      background: var(--accent);
+      color: var(--accent-ink);
+      text-decoration: none;
+      font-size: 0.9rem;
+      font-weight: 700;
+    }
+    .release-dmg-link:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
+
+    .release-notes {
+      margin: 0;
+      padding-left: 18px;
+      display: grid;
+      gap: 10px;
+      color: var(--text-secondary);
+      font-size: 0.97rem;
+      max-width: 74ch;
+    }
+    .release-notes strong { color: var(--text-primary); }
+
+    .release-foot {
+      margin-top: 18px;
+      padding-top: 14px;
+      border-top: 1px solid var(--border-subtle);
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      font-family: var(--font-mono);
+      font-size: 0.78rem;
+      color: var(--text-muted);
+    }
+
+    /* Footer */
+    .site-footer { padding: 40px 0 56px; color: var(--text-muted); font-size: 0.9rem; }
+    .footer-inner { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 20px; }
+    .footer-links {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px 18px;
+      list-style: none;
+      margin: 0;
+      padding: 0;
+    }
+    .footer-links a {
+      color: var(--text-secondary);
+      text-decoration: none;
+      min-height: 44px;
+      display: inline-flex;
+      align-items: center;
+    }
+    .footer-links a:hover { color: var(--accent); }
+
+    @media (min-width: 721px) {
+      .mobile-drawer { display: none !important; }
+    }
+
+    @media (max-width: 980px) {
+      .hero-grid { grid-template-columns: 1fr; gap: 32px; }
+      .wings-summary-grid { grid-template-columns: 1fr; }
+      .trust-split { grid-template-columns: 1fr; }
+    }
+
+    @media (max-width: 720px) {
+      .nav-links, .nav-actions .btn-nav-dmg { display: none; }
+      .mobile-menu-btn { display: inline-flex; }
+      .hero-section { padding: 32px 0 44px; }
+      section.band { padding: 48px 0; }
+      .concave-ear { display: none; }
+      .notch-shell-wrap { margin-top: 0; }
+      .notch-top-bezel { grid-template-columns: 1fr; gap: 6px; }
+      .notch-camera { display: none; }
+      .top-wing-slot, .top-wing-slot.right { justify-content: flex-start; }
+      .notch-pane-grid { grid-template-columns: 1fr; }
+      .shelf-thumb-grid { grid-template-columns: 1fr; }
+      .hero-cta-row > a { width: 100%; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      html { scroll-behavior: auto; }
+      *, *::before, *::after {
+        transition-duration: 0.01ms !important;
+        animation-duration: 0.01ms !important;
+      }
+    }
+  </style>
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Skip to main content</a>
+
+  <header class="site-header">
+    <div class="container nav-bar">
+      <a class="brand-link" href="#specimen">
+        <img class="brand-icon" src="app-icon.png" alt="Floqy application icon" width="36" height="36" />
+        <span>Floqy</span>
+      </a>
+
+      <nav aria-label="Primary">
+        <ul class="nav-links">
+          <li><a href="#specimen">Specimen</a></li>
+          <li><a href="#modules">Modules</a></li>
+          <li><a href="#permissions">Install &amp; Privacy</a></li>
+          <li><a href="#latest-release">Latest Release</a></li>
+          <li><a href="https://github.com/budimansusanto777/floqy" target="_blank" rel="noopener noreferrer">GitHub</a></li>
+        </ul>
+      </nav>
+
+      <div class="nav-actions">
+        <a id="nav-download-btn" class="btn-primary btn-nav-dmg" href="https://github.com/budimansusanto777/floqy/releases/download/v1.5.4/Floqy-1.5.4.dmg">Download v1.5.4</a>
+        <button type="button" id="mobile-menu-toggle" class="mobile-menu-btn" aria-expanded="false" aria-controls="mobile-nav-drawer">Menu</button>
+      </div>
+    </div>
+
+    <div id="mobile-nav-drawer" class="mobile-drawer" data-open="false">
+      <ul class="mobile-drawer-links">
+        <li><a href="#specimen">Live Specimen</a></li>
+        <li><a href="#modules">Six Modules</a></li>
+        <li><a href="#permissions">Install &amp; Privacy</a></li>
+        <li><a href="#latest-release">Latest Release</a></li>
+        <li><a href="https://github.com/budimansusanto777/floqy" target="_blank" rel="noopener noreferrer">GitHub Repository</a></li>
+        <li><a id="mobile-download-btn" href="https://github.com/budimansusanto777/floqy/releases/download/v1.5.4/Floqy-1.5.4.dmg">Download Latest DMG (v1.5.4)</a></li>
+      </ul>
+    </div>
+  </header>
+
+  <main id="main-content">
+    <section id="specimen" class="hero-section">
+      <div class="container hero-grid">
+        <div class="hero-copy">
+          <h1>Your MacBook notch, evolved into six working wings.</h1>
+          <p class="hero-lead">
+            Floqy builds a native Swift, SwiftUI, and AppKit command hub directly around your camera cutout. It stays tucked behind the bezel when idle, surfaces compact music, meeting, and AI agent cues, and unfolds on hover or <code>⌘⇧Space</code> with zero external dependencies.
+          </p>
+
+          <div class="hero-cta-row">
+            <a id="hero-download-btn" class="btn-primary" href="https://github.com/budimansusanto777/floqy/releases/download/v1.5.4/Floqy-1.5.4.dmg">
+              <span id="hero-download-label">Download Floqy-1.5.4.dmg</span>
+              <span id="hero-download-size" class="mono tabular">(3.7 MB)</span>
+            </a>
+            <a class="btn-secondary" href="#latest-release">What's New in v1.5.4</a>
+          </div>
+
+          <div class="hero-meta-strip tabular">
+            <span>macOS 14.0+ (Sonoma &amp; Sequoia)</span>
+            <span>Universal Binary (arm64 + x86_64)</span>
+            <span>GPLv3 Open Source</span>
+          </div>
+
+          <div class="release-sync-note">
+            <span id="sync-status-text" role="status" aria-live="polite">Verified snapshot: v1.5.4 (checking GitHub Releases...)</span>
+          </div>
+        </div>
+
+        <div class="specimen-shell" aria-label="Interactive Floqy notch preview">
+          <div class="mac-screen-stage" id="mac-stage">
+            <div class="notch-shell-wrap">
+              <svg id="ear-left" class="concave-ear" viewBox="0 0 16 16" aria-hidden="true" style="fill:#000000;"><path d="M 16 0 L 0 0 C 8.8 0 16 7.2 16 16 Z" /></svg>
+              <div class="notch-device" id="notch-device" data-theme="obsidian">
+                <div class="notch-top-bezel">
+                  <div class="top-wing-slot" id="notch-left-slot"></div>
+                  <span class="notch-camera" aria-hidden="true"></span>
+                  <div class="top-wing-slot right" id="notch-right-slot"></div>
+                </div>
+                <div class="notch-body" id="notch-body"></div>
+              </div>
+              <svg id="ear-right" class="concave-ear" viewBox="0 0 16 16" aria-hidden="true" style="fill:#000000;"><path d="M 0 0 L 16 0 C 7.2 0 0 7.2 0 16 Z" /></svg>
+            </div>
+
+            <div class="stage-caption">
+              <span id="stage-hint">Switch left or right bezel wings directly beside the camera lens.</span>
+              <span class="mono" id="active-mode-readout">Expanded · 6 Wings</span>
+            </div>
+          </div>
+
+          <div class="specimen-controls">
+            <div class="control-bar">
+              <div class="chip-group" role="group" aria-label="Specimen view mode">
+                <button type="button" class="seg-btn" data-stage-mode="expanded" aria-pressed="true">Expanded Wings</button>
+                <button type="button" class="seg-btn" data-stage-mode="companions" aria-pressed="false">Idle Companions</button>
+                <button type="button" class="seg-btn" data-stage-mode="compact" aria-pressed="false">Compact Alerts</button>
+                <button type="button" class="seg-btn" data-stage-mode="video" aria-pressed="false">47s Demo Video</button>
+              </div>
+            </div>
+
+            <div class="theme-row" role="group" aria-label="Notch theme">
+              <span>Notch Theme:</span>
+              <button type="button" class="theme-chip" data-notch-theme="obsidian" aria-pressed="true">Obsidian</button>
+              <button type="button" class="theme-chip" data-notch-theme="midnight" aria-pressed="false">Midnight</button>
+              <button type="button" class="theme-chip" data-notch-theme="white" aria-pressed="false">Pure White</button>
+              <button type="button" class="theme-chip" data-notch-theme="sakura" aria-pressed="false">Sakura Blush</button>
+              <button type="button" class="theme-chip" data-notch-theme="rose" aria-pressed="false">Rose Velvet</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="modules" class="band">
+      <div class="container">
+        <div class="section-head">
+          <h2>Symmetrical Left &amp; Right Wing Architecture</h2>
+          <p>Split evenly left and right of the camera bezel, reachable by trackpad hover, file drag, or direct single-key tab shortcuts.</p>
+        </div>
+
+        <div class="wings-summary-grid">
+          <div class="wing-column">
+            <div class="wing-col-head">
+              <h3>Left Wing</h3>
+              <span class="wing-side-label">⌘1 – ⌘3</span>
+            </div>
+            <ul class="wing-list">
+              <li>
+                <div class="wing-row-top"><strong>Home</strong><span class="wing-hotkey">⌘1</span></div>
+                Cover-first Spotify &amp; Apple Music playback, EventKit Calendar with 1-click Join and Internet Accounts shortcut, plus Pomodoro, Todo &amp; compact RAM glance.
+              </li>
+              <li>
+                <div class="wing-row-top"><strong>Shelf</strong><span class="wing-hotkey">⌘2</span></div>
+                Drag-and-drop staging tray with zero-polling screenshot auto-catch (44px ImageIO thumbs), native AirDrop, WebP/PDF compression, and offline Vision OCR.
+              </li>
+              <li>
+                <div class="wing-row-top"><strong>Focus</strong><span class="wing-hotkey">⌘3</span></div>
+                Click-or-drag Pomodoro sprint timer, 4-round session counter, persistent Todo checklist, and Obsidian/local Markdown notes.
+              </li>
+            </ul>
+          </div>
+
+          <div class="wing-column">
+            <div class="wing-col-head">
+              <h3>Right Wing</h3>
+              <span class="wing-side-label">⌘4 – ⌘6</span>
+            </div>
+            <ul class="wing-list">
+              <li>
+                <div class="wing-row-top"><strong>Board</strong><span class="wing-hotkey">⌘4 · ⌘⇧V</span></div>
+                Searchable clipboard vault with auto-type badges, pinning, automatic 1Password exclusion, and 24-hour unpinned auto-cleanup.
+              </li>
+              <li>
+                <div class="wing-row-top"><strong>Code</strong><span class="wing-hotkey">⌘5</span></div>
+                Passive Terminal.app window &amp; tab manager, inline rename, pure-zsh >= 15s command alerts, streaming 64 KB Claude JSONL stats, and AI agent pets.
+              </li>
+              <li>
+                <div class="wing-row-top"><strong>System</strong><span class="wing-hotkey">⌘6</span></div>
+                Kernel Memory Pressure meter, top RAM process purge, NWPathMonitor Unified Network Card, local dev ports, and headphone/MacBook battery warnings.
+              </li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="shortcut-strip">
+          <div class="kbd-list">
+            <span><kbd>⌘⇧Space</kbd>Toggle notch</span>
+            <span><kbd>⌘⇧V</kbd>Jump to Board</span>
+            <span><kbd>⌘1</kbd>to <kbd>⌘6</kbd>Switch wings</span>
+            <span><kbd>Esc</kbd>Collapse</span>
+          </div>
+          <span class="mono" style="font-size: 0.8rem; color: var(--text-muted);">Supports Built-in Notch, Primary Display, and Follow Cursor</span>
+        </div>
+      </div>
+    </section>
+
+    <section id="permissions" class="band">
+      <div class="container">
+        <div class="section-head">
+          <h2>Install cleanly and keep every permission optional</h2>
+          <p>Floqy runs locally with zero analytics, skips Accessibility prompts for cursor tracking, and isolates release downloads to this repository.</p>
+        </div>
+
+        <div class="trust-split">
+          <div class="install-panel">
+            <h3 style="margin: 0 0 6px; font-family: var(--font-display); font-size: 1.3rem;">Install from DMG</h3>
+            <p style="margin: 0; color: var(--text-secondary); font-size: 0.94rem;">Universal Binary runs natively on Apple Silicon (M1 to M4) and Intel Macs on macOS 14.0+.</p>
+            <ol class="install-steps">
+              <li>Download <a id="install-dmg-link" href="https://github.com/budimansusanto777/floqy/releases/download/v1.5.4/Floqy-1.5.4.dmg" style="color:var(--accent);font-weight:600;"><strong id="install-dmg-name">Floqy-1.5.4.dmg</strong></a> directly from GitHub Releases.</li>
+              <li>Open the disk image and drag <strong>Floqy</strong> into <strong>Applications</strong>.</li>
+              <li>Because releases are ad-hoc signed without a paid Apple Developer ID certificate, macOS asks once on launch. Open <strong>System Settings → Privacy &amp; Security</strong> and click <strong>Open Anyway</strong>.</li>
+            </ol>
+
+            <div class="source-build-box">
+              <strong style="font-size: 0.92rem;">Or build directly from source (Swift 5.10+)</strong>
+              <div class="code-row">
+                <code id="build-cmd">git clone https://github.com/budimansusanto777/floqy.git &amp;&amp; cd floqy &amp;&amp; ./scripts/build-app.sh</code>
+                <button type="button" id="copy-build-cmd" class="copy-hash-btn">Copy</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="perm-panel">
+            <h3 style="margin: 0 0 6px; font-family: var(--font-display); font-size: 1.3rem;">Permission boundaries</h3>
+            <p style="margin: 0; color: var(--text-secondary); font-size: 0.94rem;">Only grant the modules you actively use. Calendar includes a direct Add Account shortcut to Internet Accounts.</p>
+
+            <div class="perm-table-wrap">
+              <table class="perm-table">
+                <thead>
+                  <tr>
+                    <th>Permission</th>
+                    <th>Used For</th>
+                    <th>Scope</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td>Automation (AppleEvents)</td>
+                    <td>Spotify, Apple Music, and Terminal.app window/tab control</td>
+                    <td>Optional</td>
+                  </tr>
+                  <tr>
+                    <td>Calendars (EventKit)</td>
+                    <td>Mac, iCloud, Google, and Exchange events plus 1-click Join</td>
+                    <td>Optional</td>
+                  </tr>
+                  <tr>
+                    <td>Security-Scoped Folder</td>
+                    <td>Saving Markdown notes to your Obsidian Vault or folder</td>
+                    <td>Optional</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            <div class="privacy-guarantees">
+              <p><strong>Zero Accessibility permission:</strong> Eye gaze, acoustic Wave wake-up, and Poodle/Calico bezel walks use standard AppKit pointer events.</p>
+              <p><strong>Sensitive clipboard protection:</strong> Board ignores concealed, transient, auto-generated, and 1Password pasteboard entries, expiring unpinned items after 24 hours.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="latest-release" class="band">
+      <div class="container">
+        <div class="section-head">
+          <h2>What's new in the latest release</h2>
+          <p>Automatically synced with the latest published tag on GitHub Releases, ready for direct <code>.dmg</code> installation.</p>
+        </div>
+
+        <div id="release-banner-state" class="release-banner-state" role="status" aria-live="polite" hidden>
+          <span id="release-banner-msg"></span>
+          <a href="https://github.com/budimansusanto777/floqy/releases" target="_blank" rel="noopener noreferrer" style="color: var(--accent);">Open GitHub Releases</a>
+        </div>
+
+        <div id="latest-release-card"></div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div style="display: flex; align-items: center; gap: 12px;">
+        <img class="brand-icon" src="app-icon.png" alt="" width="28" height="28" />
+        <span><strong>Floqy</strong> · GPLv3 Free Software · Copyright © 2026 budimansusanto777</span>
+      </div>
+      <ul class="footer-links">
+        <li><a id="footer-download-btn" href="https://github.com/budimansusanto777/floqy/releases/download/v1.5.4/Floqy-1.5.4.dmg">Latest DMG (v1.5.4)</a></li>
+        <li><a href="https://github.com/budimansusanto777/floqy/releases" target="_blank" rel="noopener noreferrer">All Releases</a></li>
+        <li><a href="https://github.com/budimansusanto777/floqy/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">GPLv3 License</a></li>
+        <li><a href="https://github.com/budimansusanto777/floqy/blob/main/SECURITY.md" target="_blank" rel="noopener noreferrer">Security</a></li>
+      </ul>
+    </div>
+  </footer>
+
+  <script>
+    (function () {
+      const REPO = "budimansusanto777/floqy";
+      const FALLBACK_LATEST = {
+        tag_name: "v1.5.4",
+        published_at: "2026-11-30T16:14:13Z",
+        html_url: "https://github.com/budimansusanto777/floqy/releases/tag/v1.5.4",
+        asset_name: "Floqy-1.5.4.dmg",
+        asset_size: 3915501,
+        asset_url: "https://github.com/budimansusanto777/floqy/releases/download/v1.5.4/Floqy-1.5.4.dmg",
+        asset_digest: "sha256:a97608bf67850c2430915a1137ef8ad725f84aefbf55a5f45fd31009e901628e",
+        notes: [
+          { title: "Calendar Add Account Shortcut", text: "Added an Add Account button in Calendar onboarding and empty state opening System Settings Internet Accounts directly for Google or Microsoft Exchange setup." },
+          { title: "Unified Empty-State Header", text: "Refined the Calendar empty-state header layout for clearer onboarding and account setup." }
+        ]
+      };
+
+      const WINGS = {
+        home: {
+          title: "Home",
+          meta: "Left Wing · Shortcut ⌘1",
+          summary: "Cover-first Spotify and Apple Music playback, upcoming EventKit meetings with 1-click Join and Add Account setup, plus compact Focus, Todo, and RAM glance tiles.",
+          items: [
+            { title: "Spotify & Apple Music", desc: "Cover-first 68x68 artwork layout, clickable Spotify or Apple Music source pill, and inline scrubber." },
+            { title: "EventKit Calendar & Add Account", desc: "Unified onboarding & empty state with direct System Settings Internet Accounts shortcut and 1-click Join." },
+            { title: "Pomodoro & Todo Glance", desc: "Shows active focus timer minutes and open checklist items side by side." },
+            { title: "Compact RAM Tile", desc: "Displays real-time percentage cleanly alongside Home overview controls." }
+          ]
+        },
+        shelf: {
+          title: "Shelf",
+          meta: "Left Wing · Shortcut ⌘2",
+          summary: "Stages dropped files and auto-caught macOS screenshots inside the notch with low-memory 44x44 thumbnails, AirDrop handoff, WebP/PDF compression, and offline Vision OCR.",
+          items: [
+            { title: "Auto-Catch Screenshots", desc: "Watches macOS screenshots with zero polling and decodes crisp 44x44 previews lazily via ImageIO (0 B while hidden)." },
+            { title: "Native AirDrop & Drag-Out", desc: "Share staged assets via macOS AirDrop or drag items straight into browsers and chat apps." },
+            { title: "WebP & PDF Compression", desc: "Shrink screenshots and PDF documents locally before sending." },
+            { title: "Offline Vision OCR", desc: "Extracts selectable text directly from staged images on-device via Apple Vision." }
+          ]
+        },
+        focus: {
+          title: "Focus",
+          meta: "Left Wing · Shortcut ⌘3",
+          summary: "Interactive click-or-drag Pomodoro sprint timer paired with a 4-round tracker, persistent daily Todo list, and local Markdown notes synced to an Obsidian vault.",
+          items: [
+            { title: "Click-or-Drag Timer", desc: "Adjust interval length directly and keep compact countdowns visible beside the camera bezel." },
+            { title: "4-Round Session Counter", desc: "Visualizes rounds 1 to 4 and break cycles right inside Focus." },
+            { title: "Persistent Todo Checklist", desc: "Add, check off, and manage daily tasks without switching windows." },
+            { title: "Obsidian & Local Notes", desc: "Security-scoped Markdown folder access guarded against symlink escapes." }
+          ]
+        },
+        board: {
+          title: "Board",
+          meta: "Right Wing · Shortcut ⌘4 (Direct ⌘⇧V)",
+          summary: "Searchable clipboard vault built for long uptimes: clean search header, type badges, pin controls, automatic 1Password skip, and 24-hour unpinned cleanup.",
+          items: [
+            { title: "Instant ⌘⇧V Jump", desc: "Opens Floqy straight into Board search from any app, with no clutter inside the header." },
+            { title: "Pin & Type Badges", desc: "Separates CODE, URL, TEXT, and disk-backed image clips cleanly." },
+            { title: "Concealed Entry Skipping", desc: "Automatically ignores ConcealedType, TransientType, AutoGeneratedType, and 1Password entries." },
+            { title: "Bounded Retention", desc: "Skips pastes over 256 KB and expires unpinned clips and temp images after 24 hours." }
+          ]
+        },
+        code: {
+          title: "Code",
+          meta: "Right Wing · Shortcut ⌘5",
+          summary: "Passive macOS Terminal.app window & tab manager paired with live AI agent pixel pets, authenticated floqy:// hooks, and streaming 64 KB Claude JSONL usage stats.",
+          items: [
+            { title: "Terminal.app Window Manager", desc: "Lists open windows and tabs without launching Terminal when closed; focus exact tabs, inline rename, or open + New." },
+            { title: "Multi-AI Agent Pets", desc: "Concurrent pixel sprites for Claude Code, Antigravity, and Gemini CLI with Working and Needs You states." },
+            { title: "Long Command Alerts", desc: "Optional pure-zsh hook notifies you when commands running >= 15s finish." },
+            { title: "Streaming Token Summary", desc: "Reads local Claude JSONL session logs in 64 KB chunks on demand." }
+          ]
+        },
+        system: {
+          title: "System",
+          meta: "Right Wing · Shortcut ⌘6",
+          summary: "Kernel Memory Pressure meter and top RAM processes paired with a lightweight Unified Network Card above active localhost development ports.",
+          items: [
+            { title: "Memory Pressure & Purge", desc: "Shows healthy/warning/critical memory bar (App, Wired, Compressed, Swap) and 1-click Quit/Purge." },
+            { title: "Unified Network Card", desc: "Zero-polling NWPathMonitor plus sub-1 KB on-demand reachability probe (Wi-Fi latency, No Internet, Offline)." },
+            { title: "Local Dev Ports", desc: "Inspects listening localhost development ports cleanly with 1-click browser open." },
+            { title: "Hardware Alerts", desc: "Zero-polling MacBook and Bluetooth headphone battery notifications at 20% and 10%." }
+          ]
+        }
+      };
+
+      const STAGE_STATES = {
+        expanded: {
+          readout: "Expanded · 6 Wings (v1.5.4)",
+          left: "Home · Shelf · Focus",
+          right: "Board · Code · System",
+          hint: "Inspect real v1.5.4 module layouts across Left and Right wings plus all 5 NotchTheme presets."
+        },
+        companions: {
+          readout: "Idle Companions · Canvas",
+          left: "Idle Bezel Mode",
+          right: "Zero Accessibility",
+          hint: "Move pointer over the bezel or switch between Eyes, Wave, Horizon, 3/4 Poodle, and Calico Cat."
+        },
+        compact: {
+          readout: "Dual-Slot Live Activities",
+          left: "♪ Track · Hover Controls",
+          right: "Meet in 3m · Join",
+          hint: "Shows two compact wings simultaneously around the camera bezel with +N cycling and hover controls."
+        },
+        video: {
+          readout: "47s README Demo Video",
+          left: "Video Walkthrough",
+          right: "MP4 Stream",
+          hint: "Plays the full 47-second walkthrough video rendered from the Floqy demo preview."
+        }
+      };
+
+      const EAR_COLORS = {
+        obsidian: "#000000",
+        midnight: "#0B101A",
+        white: "#F7F7F8",
+        sakura: "#FDF2F6",
+        rose: "#170E15"
+      };
+
+      let activeStageMode = "expanded";
+      let activeNotchTab = "home";
+      let activeCompanion = "eyes";
+      let homeCalOnboarding = false;
+      let latestRelease = FALLBACK_LATEST;
+
+      const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      let companionAnimating = !reducedMotion;
+      let animStartMs = performance.now();
+      let animFrameId = null;
+
+      function formatBytes(bytes) {
+        if (!bytes || isNaN(bytes)) return "3.7 MB";
+        return (bytes / (1024 * 1024)).toFixed(1) + " MB";
+      }
+
+      function formatDate(iso) {
+        if (!iso) return "";
+        const d = new Date(iso);
+        if (isNaN(d.getTime())) return iso.slice(0, 10);
+        return d.toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric" });
+      }
+
+      function stripHtml(text) {
+        return String(text || "").replace(/[<>&]/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;" }[c]));
+      }
+
+      function parseBodyBullets(body) {
+        if (!body) return [];
+        const lines = body.split(/\r?\n/);
+        const items = [];
+        let skipSection = false;
+        for (const raw of lines) {
+          const line = raw.trim();
+          if (line.startsWith("###")) {
+            skipSection = /checksum|sha-256/i.test(line);
+            continue;
+          }
+          if (skipSection || !line.startsWith("- ")) continue;
+          const clean = line.slice(2).trim();
+          const boldMatch = clean.match(/^\*\*(.+?)\*\*[:\s]*(.*)$/);
+          if (boldMatch) {
+            const title = boldMatch[1].replace(/:$/, "").replace(/\*\*/g, "").trim();
+            const rest = boldMatch[2].replace(/\*\*/g, "").replace(/`/g, "").replace(/&amp;/g, "&").trim();
+            if (/^universal binary|^sha-256/i.test(title) && /dmg|sha/i.test(rest || title)) continue;
+            items.push({ title, text: rest || title });
+          } else {
+            items.push({ title: "Update", text: clean.replace(/\*\*/g, "").replace(/`/g, "").replace(/&amp;/g, "&") });
+          }
+          if (items.length >= 6) break;
+        }
+        return items;
+      }
+
+      function copyWithFeedback(btn, text, copiedLabel) {
+        if (!btn.dataset.origLabel) btn.dataset.origLabel = btn.textContent;
+        const restore = () => {
+          clearTimeout(btn._copyTimer);
+          btn._copyTimer = setTimeout(() => { btn.textContent = btn.dataset.origLabel; }, 1600);
+        };
+        const fallbackCopy = () => {
+          const ta = document.createElement("textarea");
+          ta.value = text;
+          ta.setAttribute("readonly", "");
+          ta.style.position = "fixed";
+          ta.style.opacity = "0";
+          document.body.appendChild(ta);
+          ta.select();
+          let ok = false;
+          try { ok = document.execCommand("copy"); } catch (_) { ok = false; }
+          document.body.removeChild(ta);
+          btn.textContent = ok ? copiedLabel : "Copy failed";
+          restore();
+        };
+        if (navigator.clipboard && window.isSecureContext) {
+          navigator.clipboard.writeText(text).then(() => { btn.textContent = copiedLabel; restore(); }).catch(fallbackCopy);
+        } else {
+          fallbackCopy();
+        }
+      }
+
+      function updateLatestButtons(rel) {
+        if (!rel) return;
+        const dmgName = rel.asset_name || `Floqy-${rel.tag_name.replace(/^v/, "")}.dmg`;
+        const dmgUrl = rel.asset_url || rel.html_url;
+        const sizeLabel = formatBytes(rel.asset_size);
+
+        document.getElementById("nav-download-btn").href = dmgUrl;
+        document.getElementById("nav-download-btn").textContent = `Download ${rel.tag_name}`;
+        document.getElementById("mobile-download-btn").href = dmgUrl;
+        document.getElementById("mobile-download-btn").textContent = `Download Latest DMG (${rel.tag_name})`;
+        document.getElementById("hero-download-btn").href = dmgUrl;
+        document.getElementById("hero-download-label").textContent = `Download ${dmgName}`;
+        document.getElementById("hero-download-size").textContent = `(${sizeLabel})`;
+        document.getElementById("install-dmg-link").href = dmgUrl;
+        document.getElementById("install-dmg-name").textContent = dmgName;
+        document.getElementById("footer-download-btn").href = dmgUrl;
+        document.getElementById("footer-download-btn").textContent = `Latest DMG (${rel.tag_name})`;
+      }
+
+      function renderLatestSection() {
+        const rel = latestRelease;
+        const shaClean = rel.asset_digest ? rel.asset_digest.replace(/^sha256:/, "") : "";
+        const notesHtml = (rel.notes || []).map((n) => `<li><strong>${stripHtml(n.title)}:</strong> ${stripHtml(n.text)}</li>`).join("");
+
+        document.getElementById("latest-release-card").innerHTML = `
+          <article class="release-entry">
+            <div class="release-head">
+              <div class="release-id">
+                <span class="release-tag tabular">${stripHtml(rel.tag_name)}</span>
+                <span class="release-date tabular">${formatDate(rel.published_at)}</span>
+                <span class="latest-label">LATEST RELEASE</span>
+              </div>
+              <div class="release-actions">
+                <a class="release-dmg-link" href="${stripHtml(rel.asset_url || rel.html_url)}">
+                  <span>Download ${stripHtml(rel.asset_name || rel.tag_name)}</span>
+                  <span class="mono tabular">(${formatBytes(rel.asset_size)})</span>
+                </a>
+                <a class="copy-hash-btn" href="${stripHtml(rel.html_url)}" target="_blank" rel="noopener noreferrer" style="text-decoration:none;display:inline-flex;align-items:center;">GitHub Notes</a>
+                <button type="button" id="refresh-releases-btn" class="copy-hash-btn">Refresh</button>
+              </div>
+            </div>
+            <ul class="release-notes">${notesHtml}</ul>
+            <div class="release-foot">
+              <span>macOS 14.0+ · Universal Binary (arm64 + x86_64) · GPLv3</span>
+              <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;">
+                ${shaClean ? `<button type="button" class="copy-hash-btn" data-sha="${stripHtml(shaClean)}">Copy SHA-256 (${shaClean.slice(0, 12)}...)</button>` : ""}
+                <a href="https://github.com/budimansusanto777/floqy/releases" target="_blank" rel="noopener noreferrer" style="color:var(--accent);text-decoration:none;">All Releases on GitHub</a>
+              </div>
+            </div>
+          </article>
+        `;
+      }
+
+      /* Faithful Canvas Renderers: Floqy 3/4 Chubby Poodle (v1.4.0), Calico Cat, Dual Wave */
+      const POODLE_PAL = {
+        furLight: "rgb(242, 148, 75)",
+        furMid: "rgb(219, 107, 39)",
+        furDark: "rgb(185, 75, 24)",
+        earTop: "rgb(220, 110, 41)",
+        earDeep: "rgb(158, 60, 18)",
+        snout: "rgb(244, 160, 90)",
+        nose: "rgb(42, 21, 11)",
+        noseSheen: "rgba(124, 81, 61, 0.65)",
+        eye: "rgb(35, 16, 7)",
+        pawOuter: "rgb(220, 110, 41)",
+        pawInner: "rgb(236, 142, 72)"
+      };
+
+      function drawPoodle34Canvas(canvas, tSec) {
+        const w = 68, h = 48, dpr = 2;
+        if (canvas.width !== w * dpr || canvas.height !== h * dpr) {
+          canvas.width = w * dpr;
+          canvas.height = h * dpr;
+        }
+        const ctx = canvas.getContext("2d");
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.clearRect(0, 0, w, h);
+
+        const phase = tSec * 6.2;
+        const fillE = (cx, cy, rx, ry, s) => { ctx.fillStyle = s; ctx.beginPath(); ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2); ctx.fill(); };
+        const fillC = (cx, cy, r, s) => fillE(cx, cy, r, r, s);
+        const makeFur = (cx, cy, rad) => {
+          const g = ctx.createRadialGradient(cx, cy - rad * 0.25, 2, cx, cy, rad);
+          g.addColorStop(0, POODLE_PAL.furLight);
+          g.addColorStop(0.55, POODLE_PAL.furMid);
+          g.addColorStop(1, POODLE_PAL.furDark);
+          return g;
+        };
+        const makeEar = (cx, cy) => {
+          const g = ctx.createRadialGradient(cx, cy, 2, cx, cy, 28);
+          g.addColorStop(0, POODLE_PAL.earTop);
+          g.addColorStop(1, POODLE_PAL.earDeep);
+          return g;
+        };
+        const drawPaw = (x, y, legPh, sc, isFar) => {
+          const xs = Math.cos(legPh) * 3.0 * sc;
+          const yl = Math.max(0, Math.sin(legPh)) * 3.2 * sc;
+          const tilt = Math.cos(legPh) * 14;
+          ctx.save();
+          ctx.translate(x + xs, y - yl);
+          ctx.rotate((tilt * Math.PI) / 180);
+          if (isFar) {
+            fillE(0, 0, 4.5 * sc, 4.2 * sc, POODLE_PAL.earDeep);
+            fillE(0, -0.4 * sc, 3.3 * sc, 2.7 * sc, POODLE_PAL.furDark);
+          } else {
+            fillE(0, 0, 5.2 * sc, 4.6 * sc, POODLE_PAL.pawOuter);
+            fillE(0.2 * sc, -0.5 * sc, 3.9 * sc, 3.1 * sc, POODLE_PAL.pawInner);
+          }
+          ctx.restore();
+        };
+
+        const absSin = Math.abs(Math.sin(phase));
+        ctx.save();
+        ctx.translate(31, 43 - absSin * 2.1);
+        ctx.rotate((Math.sin(phase) * 2.4 * Math.PI) / 180);
+        ctx.scale(1.04 - absSin * 0.06, 0.96 + absSin * 0.06);
+        ctx.translate(-31, -43);
+
+        // Pom-pom tail
+        ctx.save();
+        ctx.translate(14.5, 27.5);
+        ctx.rotate((Math.sin(phase * 1.45 + 0.4) * 15 * Math.PI) / 180);
+        ctx.strokeStyle = POODLE_PAL.furDark;
+        ctx.lineWidth = 3.8;
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.quadraticCurveTo(-5, -5.5, -4.5, -11.5);
+        ctx.stroke();
+        fillC(-4.5, -12.5, 4.8, POODLE_PAL.furLight);
+        ctx.restore();
+
+        drawPaw(21.5, 39.2, phase + Math.PI, 0.92, true);
+        drawPaw(38.5, 39.2, phase, 0.92, true);
+
+        const bodyG = makeFur(27, 29, 21);
+        fillE(25.5, 30.2, 14.2, 10.6, bodyG);
+        fillC(18.0, 29.5, 8.2, bodyG);
+        fillC(28.0, 28.5, 9.8, bodyG);
+        fillC(35.5, 29.8, 8.8, bodyG);
+
+        drawPaw(19.5, 40.0, phase, 1.0, false);
+        drawPaw(36.0, 40.0, phase + Math.PI, 1.0, false);
+
+        const earBob = Math.sin(phase - 0.7) * 6.5;
+        ctx.save();
+        ctx.translate(40.0, 20.5);
+        ctx.rotate((Math.sin(phase) * 2.2 * Math.PI) / 180);
+        const earG = makeEar(0, 2);
+
+        ctx.save();
+        ctx.translate(10.5, -1.5);
+        ctx.rotate((-earBob * 0.7 * Math.PI) / 180);
+        for (const [cx, cy, r] of [[0.5, 1.0, 4.2], [2.0, 5.5, 4.4], [0.2, 9.5, 3.6]]) fillC(cx, cy, r, earG);
+        ctx.restore();
+
+        ctx.save();
+        ctx.translate(-11.2, -1.2);
+        ctx.rotate((earBob * Math.PI) / 180);
+        for (const [cx, cy, r] of [[0, 0.5, 5.2], [-1.8, 5.8, 5.2], [-0.4, 10.8, 4.4]]) fillC(cx, cy, r, earG);
+        ctx.restore();
+
+        const headG = makeFur(0, -2, 20);
+        for (const [cx, cy, r] of [[0, -10.5, 7.2], [-6.8, -8.5, 5.8], [6.5, -8.2, 5.6], [-11.5, -4.5, 4.8], [10.2, -4.2, 4.5]]) fillC(cx, cy, r, headG);
+        fillE(0.5, 0.8, 13.8, 11.2, headG);
+
+        fillE(4.2, 5.2, 8.2, 5.4, POODLE_PAL.snout);
+        fillE(5.4, 3.1, 3.2, 2.0, POODLE_PAL.nose);
+        fillE(4.7, 2.4, 1.0, 0.5, POODLE_PAL.noseSheen);
+
+        const blink = (tSec % 3.8) > 3.64;
+        if (blink) {
+          fillE(-1.2, 0.4, 2.4, 0.4, POODLE_PAL.eye);
+          fillE(10.2, 0.4, 2.1, 0.4, POODLE_PAL.eye);
+        } else {
+          fillC(-1.2, 0.4, 2.45, POODLE_PAL.eye);
+          fillC(-1.9, -0.5, 0.82, "#FFFFFF");
+          fillE(10.2, 0.4, 2.15, 2.4, POODLE_PAL.eye);
+          fillC(9.6, -0.5, 0.72, "#FFFFFF");
+        }
+        ctx.restore();
+        ctx.restore();
+      }
+
+      function drawCalicoCanvas(canvas, tSec) {
+        const w = 68, h = 48, dpr = 2;
+        if (canvas.width !== w * dpr || canvas.height !== h * dpr) {
+          canvas.width = w * dpr;
+          canvas.height = h * dpr;
+        }
+        const ctx = canvas.getContext("2d");
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.clearRect(0, 0, w, h);
+
+        const sx = w / 64, sy = h / 46;
+        const px = (x) => x * sx, py = (y) => y * sy;
+        const cream = "rgb(255, 245, 232)", creamShadow = "rgb(216, 198, 176)";
+        const orange = "rgb(238, 134, 54)", orangeDeep = "rgb(201, 105, 32)";
+        const cocoa = "rgb(59, 40, 30)", earPink = "rgb(244, 153, 175)", nosePink = "rgb(240, 124, 149)", inkDark = "rgb(38, 20, 9)";
+        const phase = tSec * 6.0;
+        const swingA = Math.sin(phase) * 20;
+        const swingB = Math.sin(phase + Math.PI) * 20;
+        const bounceY = -Math.abs(Math.sin(phase)) * 1.1;
+        const tailDeg = Math.sin(phase * 1.05 + 0.6) * 9;
+
+        const fillRectRot = (x, y, rw, rh, angDeg, ax, ay, col) => {
+          ctx.save();
+          ctx.translate(px(ax), py(ay));
+          ctx.rotate((angDeg * Math.PI) / 180);
+          ctx.translate(-px(ax), -py(ay));
+          ctx.fillStyle = col;
+          ctx.beginPath();
+          ctx.roundRect(px(x), py(y), rw * sx, rh * sy, (rw / 2) * sx);
+          ctx.fill();
+          ctx.restore();
+        };
+        const fillTri = (p1, p2, p3, col) => {
+          ctx.fillStyle = col;
+          ctx.beginPath();
+          ctx.moveTo(px(p1[0]), py(p1[1]));
+          ctx.lineTo(px(p2[0]), py(p2[1]));
+          ctx.lineTo(px(p3[0]), py(p3[1]));
+          ctx.closePath();
+          ctx.fill();
+        };
+
+        ctx.save();
+        ctx.translate(px(15), py(25 + bounceY));
+        ctx.rotate((tailDeg * Math.PI) / 180);
+        ctx.translate(-px(15), -py(25 + bounceY));
+        ctx.strokeStyle = orange;
+        ctx.lineWidth = 4.2 * sx;
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        ctx.moveTo(px(15), py(25 + bounceY));
+        ctx.bezierCurveTo(px(8), py(22 + bounceY), px(6), py(12 + bounceY), px(11), py(9 + bounceY));
+        ctx.stroke();
+        ctx.fillStyle = cocoa;
+        ctx.beginPath();
+        ctx.ellipse(px(11.2), py(9.0 + bounceY), 2.2 * sx, 2.2 * sy, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+
+        fillRectRot(18, 31 + bounceY, 4.4, 12, swingB, 20, 31 + bounceY, creamShadow);
+        fillRectRot(38, 31 + bounceY, 4.4, 12, swingA, 40, 31 + bounceY, orangeDeep);
+
+        ctx.fillStyle = cream;
+        ctx.beginPath();
+        ctx.ellipse(px(29), py(27.5 + bounceY), 14.5 * sx, 7.8 * sy, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = cocoa;
+        ctx.beginPath();
+        ctx.moveTo(px(16), py(24.5 + bounceY));
+        ctx.bezierCurveTo(px(20), py(19.8 + bounceY), px(27), py(20.5 + bounceY), px(29.5), py(25.5 + bounceY));
+        ctx.bezierCurveTo(px(25), py(27.5 + bounceY), px(20), py(27.5 + bounceY), px(16), py(24.5 + bounceY));
+        ctx.fill();
+
+        ctx.fillStyle = orange;
+        ctx.beginPath();
+        ctx.moveTo(px(27.5), py(21.0 + bounceY));
+        ctx.bezierCurveTo(px(33.5), py(19.8 + bounceY), px(39.5), py(22.0 + bounceY), px(41.0), py(27.0 + bounceY));
+        ctx.bezierCurveTo(px(36.5), py(28.5 + bounceY), px(31.5), py(27.5 + bounceY), px(27.5), py(21.0 + bounceY));
+        ctx.fill();
+
+        fillRectRot(21, 31.5 + bounceY, 4.8, 12, swingA, 23, 31.5 + bounceY, cocoa);
+        fillRectRot(35, 31.5 + bounceY, 4.8, 12, swingB, 37, 31.5 + bounceY, cream);
+
+        fillTri([35, 14 + bounceY], [34.5, 4 + bounceY], [42, 10 + bounceY], cocoa);
+        fillTri([46, 14 + bounceY], [49.5, 3.6 + bounceY], [52, 13 + bounceY], orange);
+        fillTri([47.2, 12.6 + bounceY], [49.0, 6.2 + bounceY], [50.8, 11.8 + bounceY], earPink);
+
+        ctx.fillStyle = cream;
+        ctx.beginPath();
+        ctx.ellipse(px(44), py(18.2 + bounceY), 11.5 * sx, 9.8 * sy, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = cocoa;
+        ctx.beginPath();
+        ctx.moveTo(px(34.5), py(15.0 + bounceY));
+        ctx.bezierCurveTo(px(36.2), py(9.5 + bounceY), px(42.0), py(9.0 + bounceY), px(44.5), py(13.5 + bounceY));
+        ctx.bezierCurveTo(px(41.5), py(16.0 + bounceY), px(37.5), py(16.2 + bounceY), px(34.5), py(15.0 + bounceY));
+        ctx.fill();
+
+        ctx.fillStyle = orange;
+        ctx.beginPath();
+        ctx.moveTo(px(45.2), py(13.0 + bounceY));
+        ctx.bezierCurveTo(px(48.2), py(9.2 + bounceY), px(53.5), py(11.2 + bounceY), px(54.2), py(15.8 + bounceY));
+        ctx.bezierCurveTo(px(51.0), py(16.5 + bounceY), px(47.5), py(15.8 + bounceY), px(45.2), py(13.0 + bounceY));
+        ctx.fill();
+
+        ctx.fillStyle = inkDark;
+        ctx.beginPath();
+        ctx.ellipse(px(48.5), py(17.8 + bounceY), 2.2 * sx, 2.2 * sy, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = "#FFFFFF";
+        ctx.beginPath();
+        ctx.ellipse(px(47.9), py(17.0 + bounceY), 0.8 * sx, 0.8 * sy, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        fillTri([52.8, 19.6 + bounceY], [55.6, 19.6 + bounceY], [54.4, 21.2 + bounceY], nosePink);
+      }
+
+      function drawDualWaveCanvas(canvas, tSec) {
+        const w = 72, h = 22, dpr = 2;
+        if (canvas.width !== w * dpr || canvas.height !== h * dpr) {
+          canvas.width = w * dpr;
+          canvas.height = h * dpr;
+        }
+        const ctx = canvas.getContext("2d");
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.clearRect(0, 0, w, h);
+
+        const dev = document.getElementById("notch-device");
+        const cs = getComputedStyle(dev);
+        const primaryStroke = cs.getPropertyValue("--n-text").trim() || "#F5F5F7";
+        const accentStroke = cs.getPropertyValue("--n-accent").trim() || "#38BDF8";
+        const midY = h / 2;
+        const phase = tSec * 4.5;
+
+        const strokeWave = (amp, freq, shift, color, lw) => {
+          ctx.save();
+          ctx.strokeStyle = color;
+          ctx.lineWidth = lw;
+          ctx.lineCap = "round";
+          ctx.lineJoin = "round";
+          ctx.beginPath();
+          for (let s = 0; s <= 30; s++) {
+            const u = s / 30;
+            const x = u * w;
+            const env = Math.sin(u * Math.PI);
+            const y = midY + Math.sin(u * freq * Math.PI * 2 + phase + shift) * amp * env;
+            if (s === 0) ctx.moveTo(x, y);
+            else ctx.lineTo(x, y);
+          }
+          ctx.stroke();
+          ctx.restore();
+        };
+        strokeWave(6.2, 1.8, 0, primaryStroke, 2.0);
+        strokeWave(4.6, 2.3, 1.4, accentStroke, 1.7);
+      }
+
+      function expandedNotchMarkup(tabKey) {
+        switch (tabKey) {
+          case "home":
+            return `
+              <div class="notch-pane-grid">
+                <div class="n-card">
+                  <div class="n-head">
+                    <span class="n-title">Now Playing</span>
+                    <span class="n-badge">Spotify</span>
+                  </div>
+                  <div class="n-music-split">
+                    <div class="n-album-art" aria-hidden="true">♪</div>
+                    <div style="min-width:0;">
+                      <div style="font-weight:700;color:var(--n-text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Midnight City</div>
+                      <div class="n-muted">M83 · Audio Active</div>
+                    </div>
+                  </div>
+                  <div class="n-track-bar"><div class="n-track-fill"></div></div>
+                  <div style="display:flex;justify-content:center;gap:8px;">
+                    <span class="n-btn-subtle">Prev</span>
+                    <span class="n-btn-pill">Pause</span>
+                    <span class="n-btn-subtle">Next</span>
+                  </div>
+                </div>
+                <div style="display:grid;gap:8px;">
+                  <div class="n-card">
+                    <div class="n-head">
+                      <span class="n-title">Calendar</span>
+                      <button type="button" class="n-badge" id="toggle-cal-state" style="background:var(--n-subtle);color:var(--n-accent);">${homeCalOnboarding ? "Show Event" : "v1.5.4 Setup"}</button>
+                    </div>
+                    ${homeCalOnboarding
+                      ? `<p class="n-muted" style="margin:0;">Connect macOS Calendar to sync Google, iCloud, and Exchange.</p>
+                         <div style="display:flex;gap:6px;flex-wrap:wrap;"><span class="n-btn-pill">Connect Calendar</span><span class="n-btn-subtle">Add Account</span></div>`
+                      : `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+                           <div><div style="font-weight:700;color:var(--n-text);">Design Sync</div><div class="n-muted">14:00 · Google Meet</div></div>
+                           <span class="n-btn-pill">Join</span>
+                         </div>`
+                    }
+                  </div>
+                  <div class="n-tile-strip">
+                    <div class="n-mini-tile">25m Focus</div>
+                    <div class="n-mini-tile">2 Todo</div>
+                    <div class="n-mini-tile" style="color:var(--n-healthy);">RAM 62%</div>
+                  </div>
+                </div>
+              </div>
+            `;
+          case "shelf":
+            return `
+              <div class="n-card">
+                <div class="n-head">
+                  <span class="n-title">Shelf Smart Tray (Auto-Catch)</span>
+                  <div style="display:flex;gap:6px;"><span class="n-btn-subtle">AirDrop</span><span class="n-btn-subtle">WebP</span><span class="n-btn-pill">OCR</span></div>
+                </div>
+                <div class="shelf-thumb-grid">
+                  <div class="shelf-tile">
+                    <div class="shelf-thumb-box">44px</div>
+                    <div><div style="font-weight:700;font-size:0.72rem;">Shot-11.30.png</div><div class="n-muted">Auto-caught · 44x44</div></div>
+                  </div>
+                  <div class="shelf-tile">
+                    <div class="shelf-thumb-box" style="color:var(--n-healthy);">PDF</div>
+                    <div><div style="font-weight:700;font-size:0.72rem;">spec-v2.pdf</div><div class="n-muted">1.4 MB (-42%)</div></div>
+                  </div>
+                  <div class="shelf-tile">
+                    <div class="shelf-thumb-box" style="color:var(--n-warning);">OCR</div>
+                    <div><div style="font-weight:700;font-size:0.72rem;">notes.jpg</div><div class="n-muted">Vision text ready</div></div>
+                  </div>
+                </div>
+              </div>
+            `;
+          case "focus":
+            return `
+              <div class="notch-pane-grid">
+                <div class="n-card">
+                  <div class="n-head"><span class="n-title">Focus Timer</span><span class="n-badge" style="color:var(--n-focus);">Running</span></div>
+                  <div class="mono tabular" style="font-size:1.55rem;font-weight:700;color:var(--n-focus);">24:58</div>
+                  <div class="mono" style="font-size:0.68rem;color:var(--n-text-sec);">Round 2 of 4 · 25m sprint</div>
+                </div>
+                <div class="n-card">
+                  <div class="n-head"><span class="n-title">Todo &amp; Obsidian</span><span class="n-badge">Synced</span></div>
+                  <div class="n-row"><span>Finish notch release notes</span><span style="color:var(--n-healthy);">Done</span></div>
+                  <div class="n-row"><span>Append daily.md</span><span class="n-muted">#vault</span></div>
+                </div>
+              </div>
+            `;
+          case "board":
+            return `
+              <div class="n-card">
+                <div class="n-head">
+                  <span class="n-title">Search clipboard...</span>
+                  <span class="n-btn-subtle">Clear Unpinned</span>
+                </div>
+                <div class="n-row"><span class="mono" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">func shellSize(for mode: NotchMode)</span><span class="n-badge">CODE · Pinned</span></div>
+                <div class="n-row"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">https://github.com/budimansusanto777/floqy</span><span class="n-muted">URL · 1Password Safe</span></div>
+              </div>
+            `;
+          case "code":
+            return `
+              <div class="notch-pane-grid">
+                <div class="n-card">
+                  <div class="n-head"><span class="n-title">Terminal.app</span><span class="n-btn-subtle">+ New</span></div>
+                  <div class="n-row"><span>Window 1 · zsh</span><span class="n-badge">Focus</span></div>
+                  <div class="n-row"><span>swift build (22s)</span><span style="color:var(--n-healthy);">Exit 0</span></div>
+                </div>
+                <div class="n-card">
+                  <div class="n-head"><span class="n-title">AI Agent Hooks</span><span class="n-muted mono">floqy://</span></div>
+                  <div class="n-row"><span>Claude Code</span><span style="color:var(--n-accent);">Working</span></div>
+                  <div class="n-row"><span>Antigravity / Gemini</span><span style="color:var(--n-healthy);">Ready</span></div>
+                </div>
+              </div>
+            `;
+          case "system":
+            return `
+              <div class="notch-pane-grid">
+                <div class="n-card">
+                  <div class="n-head"><span class="n-title">Memory Pressure</span><span class="n-badge" style="color:var(--n-healthy);">62%</span></div>
+                  <div class="n-track-bar"><div class="n-track-fill" style="width:62%;"></div></div>
+                  <div class="n-row"><span>Xcode · Swift</span><span class="mono n-muted">3.2 GB</span></div>
+                </div>
+                <div class="n-card">
+                  <div class="n-head"><span class="n-title">Network</span><span style="color:var(--n-healthy);font-family:var(--font-mono);font-size:0.7rem;">Wi-Fi · 18 ms</span></div>
+                  <div class="n-row"><span>:3000 next-dev</span><span class="n-btn-subtle">Open</span></div>
+                  <div class="n-row"><span>:8080 swift-nio</span><span class="n-btn-subtle">Open</span></div>
+                </div>
+              </div>
+            `;
+        }
+        return "";
+      }
+
+      function stopCompanionLoop() {
+        if (animFrameId !== null) {
+          cancelAnimationFrame(animFrameId);
+          animFrameId = null;
+        }
+      }
+
+      function drawCompanionFrame(now) {
+        if (activeStageMode !== "companions") {
+          stopCompanionLoop();
+          return;
+        }
+        const tSec = (now - animStartMs) / 1000;
+        const compCanvas = document.getElementById("companion-canvas");
+        const waveCanvas = document.getElementById("wave-canvas");
+        if (activeCompanion === "poodle" && compCanvas) {
+          drawPoodle34Canvas(compCanvas, companionAnimating ? tSec : 0.4);
+        } else if (activeCompanion === "calico" && compCanvas) {
+          drawCalicoCanvas(compCanvas, companionAnimating ? tSec : 0.4);
+        } else if (activeCompanion === "wave" && waveCanvas) {
+          drawDualWaveCanvas(waveCanvas, companionAnimating ? tSec : 0.5);
+        }
+        if (companionAnimating && (activeCompanion === "poodle" || activeCompanion === "calico" || activeCompanion === "wave")) {
+          animFrameId = requestAnimationFrame(drawCompanionFrame);
+        } else {
+          animFrameId = null;
+        }
+      }
+
+      function renderNotchStage() {
+        stopCompanionLoop();
+        const meta = STAGE_STATES[activeStageMode];
+        const leftSlot = document.getElementById("notch-left-slot");
+        const rightSlot = document.getElementById("notch-right-slot");
+        document.getElementById("active-mode-readout").textContent = meta.readout;
+        document.getElementById("stage-hint").textContent = meta.hint;
+
+        const body = document.getElementById("notch-body");
+        if (activeStageMode === "expanded") {
+          leftSlot.innerHTML = ["home", "shelf", "focus"]
+            .map((key) => `<button type="button" class="notch-mini-tab" data-notch-tab="${key}" aria-pressed="${key === activeNotchTab}">${WINGS[key].title}</button>`)
+            .join("");
+          rightSlot.innerHTML = ["board", "code", "system"]
+            .map((key) => `<button type="button" class="notch-mini-tab" data-notch-tab="${key}" aria-pressed="${key === activeNotchTab}">${WINGS[key].title}</button>`)
+            .join("");
+          body.innerHTML = expandedNotchMarkup(activeNotchTab);
+        } else {
+          leftSlot.innerHTML = `<span class="wing-pill">${stripHtml(meta.left)}</span>`;
+          rightSlot.innerHTML = `<span class="wing-pill right">${stripHtml(meta.right)}</span>`;
+
+          if (activeStageMode === "companions") {
+            const comps = [
+              { id: "eyes", label: "Eyes", note: "Perspective pupils follow pointer coordinates with zero Accessibility permission." },
+              { id: "wave", label: "Wave", note: "Calm resting hairline wakes into dual white & accent acoustic waves." },
+              { id: "horizon", label: "Horizon", note: "Low-profile capsule tucked unobtrusively beneath the camera lens." },
+              { id: "poodle", label: "Poodle", note: "Chubby 3/4 Floqy Poodle model introduced in v1.4.0." },
+              { id: "calico", label: "Calico", note: "Symmetrical Calico Cat traversing left and right wings." }
+            ];
+            const cBtns = comps.map((c) => `<button type="button" class="notch-mini-tab" data-companion="${c.id}" aria-pressed="${c.id === activeCompanion}">${c.label}</button>`).join("");
+            const activeObj = comps.find((c) => c.id === activeCompanion) || comps[0];
+            const needsMotionBtn = activeCompanion === "poodle" || activeCompanion === "calico" || activeCompanion === "wave";
+            let graphic = "";
+            if (activeCompanion === "eyes") {
+              graphic = `<div class="eyes-wrap"><span class="eye-socket"><span class="eye-pupil" id="sim-pupil-l"></span></span><span class="eye-socket"><span class="eye-pupil" id="sim-pupil-r"></span></span></div>`;
+            } else if (activeCompanion === "wave") {
+              graphic = `<canvas id="wave-canvas" width="144" height="44" aria-hidden="true"></canvas>`;
+            } else if (activeCompanion === "horizon") {
+              graphic = `<div style="width:54px;height:6px;border-radius:999px;background:var(--n-accent);"></div>`;
+            } else {
+              graphic = `<canvas id="companion-canvas" width="136" height="96" aria-label="${stripHtml(activeObj.label)} animated sprite"></canvas>`;
+            }
+            body.innerHTML = `
+              <div class="exp-tabbar">
+                <div class="exp-tab-group">${cBtns}</div>
+                ${needsMotionBtn ? `<button type="button" class="notch-mini-tab" id="toggle-companion-motion" aria-pressed="${companionAnimating}">${companionAnimating ? "Pause" : "Play"}</button>` : ""}
+              </div>
+              <div class="companion-stage">
+                <div class="companion-canvas-box">${graphic}</div>
+                <span class="n-muted">${stripHtml(activeObj.note)}</span>
+              </div>
+            `;
+            drawCompanionFrame(performance.now());
+          } else if (activeStageMode === "compact") {
+            body.innerHTML = `
+              <div class="notch-pane-grid">
+                <div class="n-card">
+                  <div class="n-head"><span class="n-title">Music Wing (Hover Controls)</span><span class="n-badge">Left</span></div>
+                  <p class="n-muted" style="margin:0;">Reveals Prev / Pause / Next directly inside compact view without accidental expand.</p>
+                </div>
+                <div class="n-card">
+                  <div class="n-head"><span class="n-title">Meeting &amp; AI Alerts (+N Cycle)</span><span class="n-badge" style="color:var(--n-healthy);">Right</span></div>
+                  <p class="n-muted" style="margin:0;">Displays 5m heads-up Join buttons, Claude/Gemini Working timers, and Wi-Fi / 20% battery pills.</p>
+                </div>
+              </div>
+            `;
+          } else {
+            body.innerHTML = `
+              <video class="specimen-video" aria-label="Floqy 47-second walkthrough video" controls preload="metadata" playsinline width="470" height="264" src="https://github.com/user-attachments/assets/98cdbd38-3984-4a02-bd0a-90da5fab0cf4" onerror="this.outerHTML='<p style=&quot;font-size:0.84rem;color:var(--n-text-sec);padding:12px;&quot;>Walkthrough video could not load inline. Watch it on the Floqy GitHub README.</p>'">
+                Your browser cannot play inline MP4 video. Open the demo on GitHub.
+              </video>
+            `;
+          }
+        }
+      }
+
+      async function syncLatestRelease(manual) {
+        const statusEl = document.getElementById("sync-status-text");
+        const banner = document.getElementById("release-banner-state");
+        const bannerMsg = document.getElementById("release-banner-msg");
+        const refreshBtn = document.getElementById("refresh-releases-btn");
+
+        if (manual && refreshBtn) {
+          refreshBtn.disabled = true;
+          banner.hidden = false;
+          bannerMsg.textContent = "Checking GitHub Releases for latest version...";
+        }
+
+        try {
+          const resp = await fetch(`https://api.github.com/repos/${REPO}/releases/latest`, {
+            headers: { Accept: "application/vnd.github+json" }
+          });
+          if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+          const item = await resp.json();
+          const dmgAsset = (item.assets || []).find((a) => a.name && a.name.endsWith(".dmg")) || (item.assets || [])[0];
+          const parsedNotes = parseBodyBullets(item.body);
+
+          latestRelease = {
+            tag_name: item.tag_name,
+            published_at: item.published_at,
+            html_url: item.html_url,
+            asset_name: dmgAsset ? dmgAsset.name : `Floqy-${item.tag_name.replace(/^v/, "")}.dmg`,
+            asset_size: dmgAsset ? dmgAsset.size : 0,
+            asset_url: dmgAsset ? dmgAsset.browser_download_url : item.html_url,
+            asset_digest: dmgAsset && dmgAsset.digest ? dmgAsset.digest : "",
+            notes: parsedNotes.length ? parsedNotes : [{ title: item.name || item.tag_name, text: "See GitHub Releases for full notes." }]
+          };
+
+          updateLatestButtons(latestRelease);
+          renderLatestSection();
+          statusEl.textContent = `Live synced from GitHub Releases · Latest ${latestRelease.tag_name}`;
+          banner.hidden = true;
+        } catch (err) {
+          statusEl.textContent = `Verified snapshot: ${latestRelease.tag_name} (live GitHub API check offline/limited)`;
+          if (manual) {
+            banner.hidden = false;
+            bannerMsg.textContent = "Could not reach GitHub API right now. Showing verified v1.5.4 release snapshot.";
+          }
+        } finally {
+          const activeRefreshBtn = document.getElementById("refresh-releases-btn");
+          if (activeRefreshBtn) activeRefreshBtn.disabled = false;
+        }
+      }
+
+      // Event wiring
+      document.addEventListener("click", (e) => {
+        const stageBtn = e.target.closest("[data-stage-mode]");
+        if (stageBtn) {
+          activeStageMode = stageBtn.dataset.stageMode;
+          document.querySelectorAll("[data-stage-mode]").forEach((b) => {
+            b.setAttribute("aria-pressed", b === stageBtn ? "true" : "false");
+          });
+          renderNotchStage();
+          return;
+        }
+
+        const miniTab = e.target.closest("[data-notch-tab]");
+        if (miniTab) {
+          activeNotchTab = miniTab.dataset.notchTab;
+          renderNotchStage();
+          return;
+        }
+
+        if (e.target.closest("#toggle-cal-state")) {
+          homeCalOnboarding = !homeCalOnboarding;
+          renderNotchStage();
+          return;
+        }
+
+        const compBtn = e.target.closest("[data-companion]");
+        if (compBtn) {
+          activeCompanion = compBtn.dataset.companion;
+          renderNotchStage();
+          return;
+        }
+
+        if (e.target.closest("#toggle-companion-motion")) {
+          companionAnimating = !companionAnimating;
+          renderNotchStage();
+          return;
+        }
+
+        const themeBtn = e.target.closest("[data-notch-theme]");
+        if (themeBtn) {
+          const theme = themeBtn.dataset.notchTheme;
+          document.getElementById("notch-device").dataset.theme = theme;
+          const earColor = EAR_COLORS[theme] || "#000000";
+          document.getElementById("ear-left").style.fill = earColor;
+          document.getElementById("ear-right").style.fill = earColor;
+          document.querySelectorAll("[data-notch-theme]").forEach((b) => {
+            b.setAttribute("aria-pressed", b === themeBtn ? "true" : "false");
+          });
+          if (activeStageMode === "companions") drawCompanionFrame(performance.now());
+          return;
+        }
+
+        const copyBtn = e.target.closest("[data-sha]");
+        if (copyBtn) {
+          copyWithFeedback(copyBtn, copyBtn.dataset.sha, "Copied SHA-256");
+          return;
+        }
+
+        if (e.target.closest("#refresh-releases-btn")) {
+          syncLatestRelease(true);
+          return;
+        }
+      });
+
+      document.getElementById("mac-stage").addEventListener("pointermove", (e) => {
+        if (activeStageMode !== "companions" || activeCompanion !== "eyes") return;
+        if (reducedMotion) return;
+        const rect = e.currentTarget.getBoundingClientRect();
+        const nx = Math.max(-1, Math.min(1, ((e.clientX - rect.left) / rect.width) * 2 - 1));
+        const ny = Math.max(-1, Math.min(1, ((e.clientY - rect.top) / rect.height) * 2 - 1));
+        const tx = (nx * 4).toFixed(1);
+        const ty = (ny * 2.5).toFixed(1);
+        const pl = document.getElementById("sim-pupil-l");
+        const pr = document.getElementById("sim-pupil-r");
+        if (pl && pr) {
+          pl.style.transform = `translate(${tx}px, ${ty}px)`;
+          pr.style.transform = `translate(${tx}px, ${ty}px)`;
+        }
+      });
+
+      document.getElementById("copy-build-cmd").addEventListener("click", (e) => {
+        copyWithFeedback(e.currentTarget, document.getElementById("build-cmd").textContent, "Copied");
+      });
+
+      const mobileToggle = document.getElementById("mobile-menu-toggle");
+      const mobileDrawer = document.getElementById("mobile-nav-drawer");
+      mobileToggle.addEventListener("click", () => {
+        const nextOpen = mobileToggle.getAttribute("aria-expanded") !== "true";
+        mobileToggle.setAttribute("aria-expanded", String(nextOpen));
+        mobileDrawer.dataset.open = String(nextOpen);
+      });
+      mobileDrawer.addEventListener("click", (e) => {
+        if (e.target.closest("a")) {
+          mobileToggle.setAttribute("aria-expanded", "false");
+          mobileDrawer.dataset.open = "false";
+        }
+      });
+      document.addEventListener("keydown", (e) => {
+        if (e.key === "Escape" && mobileDrawer.dataset.open === "true") {
+          mobileToggle.setAttribute("aria-expanded", "false");
+          mobileDrawer.dataset.open = "false";
+          mobileToggle.focus();
+        }
+      });
+
+      // Initialize UI
+      updateLatestButtons(latestRelease);
+      renderNotchStage();
+      renderLatestSection();
+      syncLatestRelease(false);
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,101 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-01T01:06:00+07:00",
+  "title": "Design System: Floqy Web",
+  "extensions": {
+    "colorMeta": {
+      "ground": {
+        "role": "neutral",
+        "displayName": "Graphite Ground",
+        "canonical": "#090A0D",
+        "tonalRamp": ["#020304", "#090A0D", "#111318", "#171A21"]
+      },
+      "accent-sky": {
+        "role": "primary",
+        "displayName": "Signal Sky",
+        "canonical": "#38BDF8",
+        "tonalRamp": ["#06131C", "#38BDF8", "#7DD3FC"]
+      },
+      "ink-primary": {
+        "role": "neutral",
+        "displayName": "Alabaster Ink",
+        "canonical": "#F5F7FA",
+        "tonalRamp": ["#9CA6B5", "#B5BDC9", "#F5F7FA"]
+      }
+    },
+    "typographyMeta": {
+      "display": { "displayName": "Display", "purpose": "Hero H1 headline only." },
+      "headline": { "displayName": "Headline", "purpose": "Section H2 headings." },
+      "body": { "displayName": "Body", "purpose": "Descriptions, install instructions, and changelog notes." },
+      "mono": { "displayName": "Mono", "purpose": "Version tags, DMG sizes, keyboard shortcuts, and SHA-256 checksums." }
+    },
+    "shadows": [
+      {
+        "name": "specimen-elevation",
+        "value": "0 22px 48px rgba(0, 0, 0, 0.55)",
+        "purpose": "Grounds the interactive MacBook hardware specimen frame above the canvas."
+      }
+    ],
+    "motion": [
+      {
+        "name": "ease-notch-expand",
+        "value": "0.25s cubic-bezier(0.22, 1, 0.36, 1)",
+        "purpose": "Hardware bezel transitions, suppressed under prefers-reduced-motion."
+      }
+    ],
+    "breakpoints": [
+      { "name": "tablet", "value": "980px" },
+      { "name": "mobile", "value": "720px" }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Download Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Main Latest Release .dmg download trigger across header, hero, and install panel.",
+      "html": "<a class=\"ds-btn-primary\" href=\"#\">Download Floqy-1.5.4.dmg (3.7 MB)</a>",
+      "css": ".ds-btn-primary { display: inline-flex; align-items: center; gap: 10px; background: #38BDF8; color: #06131C; font-weight: 700; font-size: 0.96rem; text-decoration: none; border-radius: 6px; padding: 12px 20px; transition: background-color 0.16s ease, transform 0.14s ease; } .ds-btn-primary:hover { background: #7DD3FC; } .ds-btn-primary:focus-visible { outline: 2px solid #38BDF8; outline-offset: 2px; }"
+    },
+    {
+      "name": "Segmented Mode Control",
+      "kind": "chip",
+      "refersTo": "button-secondary",
+      "description": "Toggle chips for specimen views, notch themes, and changelog series filters.",
+      "html": "<button type=\"button\" class=\"ds-seg-btn\" aria-pressed=\"true\">Expanded Wings</button>",
+      "css": ".ds-seg-btn { background: #171A21; color: #B5BDC9; border: 1px solid #252932; border-radius: 6px; padding: 9px 13px; font-weight: 600; cursor: pointer; } .ds-seg-btn[aria-pressed=\"true\"] { background: rgba(56, 189, 248, 0.14); color: #38BDF8; border-color: #38BDF8; }"
+    },
+    {
+      "name": "Release Changelog Card",
+      "kind": "card",
+      "refersTo": "card-surface",
+      "description": "Chronological release row carrying tag, date, bulleted highlights, direct DMG link, and SHA-256 copy trigger.",
+      "html": "<article class=\"ds-release-card\"><strong>v1.5.4</strong><p>Calendar Add Account shortcut and unified empty-state header.</p></article>",
+      "css": ".ds-release-card { background: #0F151D; color: #F5F7FA; border: 1px solid #38BDF8; border-radius: 12px; padding: 22px 24px; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Camera Bezel Bench",
+    "overview": "Floqy Web documents a native macOS hardware-notch utility using dark matte graphite grounds and a live top-edge MacBook bezel specimen following the Modern Mac Utility Standard.",
+    "keyCharacteristics": [
+      "Dark graphite canvas (#090A0D) anchored by optical obsidian hardware bezel (#020304)",
+      "Single signal-sky accent (#38BDF8) reserved strictly for DMG downloads and active states",
+      "Asymmetric Left/Right Wing inspector paired with chronological GitHub Releases archive"
+    ],
+    "rules": [
+      {
+        "name": "The One Accent Rule",
+        "body": "#38BDF8 marks primary download actions and selected control states only.",
+        "section": "colors"
+      }
+    ],
+    "dos": [
+      "Do keep 44px minimum interactive tap targets across mobile controls and copy buttons.",
+      "Do preserve tabular-nums on version tags, file sizes, and SHA-256 checksums."
+    ],
+    "donts": [
+      "Don't place decorative eyebrow badges or pulsing status dots above headings.",
+      "Don't allow em dashes in UI prose or changelog copy."
+    ]
+  }
+}
