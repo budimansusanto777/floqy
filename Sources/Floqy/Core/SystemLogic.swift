@@ -263,7 +263,7 @@ enum UpdateLogic {
                 return clean
             }
         }
-        return "1.5.4"
+        return "1.5.5"
     }
 
     static func normalizedVersion(_ raw: String) -> String {
