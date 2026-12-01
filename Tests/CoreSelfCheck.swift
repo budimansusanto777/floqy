@@ -291,6 +291,20 @@ enum CoreSelfCheck {
         precondition(StagedFileItem.formatByteCount(840 * 1024) == "840 KB", "KB formatting mismatch")
         precondition(StagedFileItem.formatByteCount(2_516_582) == "2.4 MB", "MB formatting mismatch")
 
+        // File rename resolution
+        let sampleShot = URL(fileURLWithPath: "/tmp/Screenshot 2026.png")
+        precondition(
+            StagedFileItem.renamedURL(from: sampleShot, newBaseName: "hero-shot")?.lastPathComponent == "hero-shot.png",
+            "Rename must preserve original extension"
+        )
+        precondition(
+            StagedFileItem.renamedURL(from: sampleShot, newBaseName: "hero-shot.png")?.lastPathComponent == "hero-shot.png",
+            "Rename must not double-append extension"
+        )
+        precondition(StagedFileItem.renamedURL(from: sampleShot, newBaseName: "   ") == nil, "Empty rename must be rejected")
+        precondition(StagedFileItem.renamedURL(from: sampleShot, newBaseName: "bad/name") == nil, "Slash in rename must be rejected")
+        precondition(StagedFileItem.renamedURL(from: sampleShot, newBaseName: "bad:name") == nil, "Colon in rename must be rejected")
+
         // Obsidian path & entry formatting
         var cal = Calendar(identifier: .gregorian)
         cal.timeZone = TimeZone(secondsFromGMT: 0)!
@@ -383,6 +397,45 @@ enum CoreSelfCheck {
         precondition(shape.topEarRadius == 6 && shape.bottomCornerRadius == 18, "NotchShellShape AnimatablePair mismatch")
         let clampedPath = NotchShellShape(topEarRadius: -2, bottomCornerRadius: -4).path(in: CGRect(x: 0, y: 0, width: 200, height: 38))
         precondition(!clampedPath.isEmpty, "NotchShellShape must clamp negative radii safely")
+
+        var centeredShape = CenteredNotchShellShape(
+            shellWidth: 316,
+            shellHeight: 34,
+            shell: NotchShellShape(topEarRadius: 12, bottomCornerRadius: 12)
+        )
+        centeredShape.animatableData = .init(.init(340, 44), .init(.init(8, 16), .init(0, 0)))
+        precondition(
+            centeredShape.shellWidth == 340
+                && centeredShape.shellHeight == 44
+                && centeredShape.shell.topEarRadius == 8
+                && centeredShape.shell.bottomCornerRadius == 16,
+            "CenteredNotchShellShape animatableData round-trip mismatch"
+        )
+        let canvasBounds = CGRect(x: 0, y: 0, width: 624, height: 230)
+        let centeredPath = CenteredNotchShellShape(
+            shellWidth: 316,
+            shellHeight: 34,
+            shell: NotchShellShape(topEarRadius: 12, bottomCornerRadius: 12)
+        ).path(in: canvasBounds)
+        let centeredRect = centeredPath.boundingRect
+        precondition(
+            abs(centeredRect.midX - 312) <= 0.5
+                && centeredRect.minY <= 0.5
+                && abs(centeredRect.width - 316) <= 1,
+            "CenteredNotchShellShape must stay top-centered inside expanded bounds"
+        )
+        let oversizedRect = CenteredNotchShellShape(
+            shellWidth: 700,
+            shellHeight: 300,
+            shell: NotchShellShape(topEarRadius: 12, bottomCornerRadius: 26)
+        ).path(in: canvasBounds).boundingRect
+        precondition(
+            oversizedRect.minX >= -0.5
+                && oversizedRect.maxX <= 624.5
+                && oversizedRect.minY >= -0.5
+                && oversizedRect.maxY <= 230.5,
+            "CenteredNotchShellShape must clamp oversized dimensions inside canvas bounds"
+        )
 
         var pomo = PomodoroState(durationMinutes: 2)
         precondition(!pomo.isPaused && pomo.remainingProgress == 1.0, "Fresh Pomodoro must not report paused")

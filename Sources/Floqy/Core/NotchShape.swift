@@ -152,3 +152,34 @@ struct NotchShellShape: Shape {
         return path
     }
 }
+
+/// Top-centered wrapper around `NotchShellShape` so width/height changes expand and collapse symmetrically inside a fixed panel bounds.
+struct CenteredNotchShellShape: Shape {
+    var shellWidth: CGFloat
+    var shellHeight: CGFloat
+    var shell: NotchShellShape
+
+    var animatableData: AnimatablePair<
+        AnimatablePair<CGFloat, CGFloat>,
+        AnimatablePair<AnimatablePair<CGFloat, CGFloat>, AnimatablePair<CGFloat, CGFloat>>
+    > {
+        get {
+            AnimatablePair(
+                AnimatablePair(shellWidth, shellHeight),
+                shell.animatableData
+            )
+        }
+        set {
+            shellWidth = newValue.first.first
+            shellHeight = newValue.first.second
+            shell.animatableData = newValue.second
+        }
+    }
+
+    func path(in rect: CGRect) -> Path {
+        let w = max(0, min(shellWidth, rect.width))
+        let h = max(0, min(shellHeight, rect.height))
+        let centeredRect = CGRect(x: rect.midX - w / 2, y: rect.minY, width: w, height: h)
+        return shell.path(in: centeredRect)
+    }
+}

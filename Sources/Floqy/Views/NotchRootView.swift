@@ -8,6 +8,7 @@ struct NotchRootView: View {
     @ObservedObject var manager: NotchManager
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isExpandedContentVisible: Bool = false
+    @State private var isIdleContentVisible: Bool = true
 
     private var effectiveHomeSubView: HomeSubView {
         manager.isShowingInlineSettings ? .overview : manager.homeSubView
@@ -92,14 +93,22 @@ struct NotchRootView: View {
         )
     }
 
+    private var centeredShellShape: CenteredNotchShellShape {
+        CenteredNotchShellShape(
+            shellWidth: totalWidth,
+            shellHeight: shellSize.height,
+            shell: shellShape
+        )
+    }
+
     private var shellAnimation: Animation {
         let expanding = manager.mode.isExpanded || manager.mode.isAlert
         if reduceMotion {
             return .easeInOut(duration: expanding ? 0.16 : 0.14)
         }
         return expanding
-            ? .spring(response: 0.28, dampingFraction: 0.88)
-            : .spring(response: 0.22, dampingFraction: 0.96)
+            ? .spring(response: 0.26, dampingFraction: 0.94)
+            : .spring(response: 0.22, dampingFraction: 0.98)
     }
 
     var body: some View {
@@ -112,15 +121,14 @@ struct NotchRootView: View {
             bottomRadius: bottomRadius,
             taperedChinInset: taperedChinInset,
             leftLeadingInset: leftLeadingInset,
+            activeTheme: activeTheme,
             isDragTargeted: manager.isDragTargeted
         )
 
         ZStack(alignment: .top) {
-            // 1. Background layer (animates shell geometry cleanly with spring).
-            palette.notchBackground
-                .animation(.easeOut(duration: manager.mode.isExpanded ? 0.14 : 0.08), value: activeTheme)
-                .frame(width: totalWidth, height: shellSize.height, alignment: .top)
-                .clipShape(shellShape)
+            // 1. Background layer (animates shell geometry and theme color together in one transaction).
+            centeredShellShape
+                .fill(palette.notchBackground)
                 .animation(shellAnimation, value: animKey)
 
             // 2. Content layer (synchronous teardown on frame 0 so outgoing mode views never overlap).
@@ -133,6 +141,7 @@ struct NotchRootView: View {
                         hardware: manager.hardware
                     )
                     .frame(width: idleSize.width, height: idleSize.height)
+                    .opacity(reduceMotion || isIdleContentVisible ? 1 : 0)
                 case .compact(let activity):
                     let activityCompactSize = manager.geometry.shellSize(for: .compact(activity))
                     NotchCompactView(
@@ -157,33 +166,31 @@ struct NotchRootView: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-            .mask(alignment: .top) {
-                shellShape
-                    .frame(width: totalWidth, height: shellSize.height, alignment: .top)
+            .mask {
+                centeredShellShape
                     .animation(shellAnimation, value: animKey)
             }
 
             // 3. Border stroke layer.
-            shellShape
+            centeredShellShape
                 .stroke(
                     manager.isDragTargeted ? palette.accentPrimary : palette.shellBorder,
                     lineWidth: manager.isDragTargeted ? 1.5 : (activeTheme == .obsidian ? 0 : 1)
                 )
-                .frame(width: totalWidth, height: shellSize.height, alignment: .top)
                 .allowsHitTesting(false)
                 .animation(shellAnimation, value: animKey)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .environment(\.notchThemePreset, activeTheme)
         .environment(\.isDisplayAsleep, manager.isDisplayAsleep)
-        .preferredColorScheme(activeTheme.isLight ? .light : .dark)
+        .preferredColorScheme(manager.themePreset.isLight ? .light : .dark)
         .onAppear {
-            if manager.mode.isExpanded {
-                isExpandedContentVisible = true
-            }
+            isExpandedContentVisible = manager.mode.isExpanded
+            isIdleContentVisible = !manager.mode.isExpanded
         }
-        .onChange(of: manager.mode.isExpanded) { _, expanded in
-            if expanded {
+        .onChange(of: manager.mode) { oldMode, newMode in
+            if newMode.isExpanded {
+                isIdleContentVisible = false
                 if reduceMotion {
                     isExpandedContentVisible = true
                 } else {
@@ -194,6 +201,18 @@ struct NotchRootView: View {
                 }
             } else {
                 isExpandedContentVisible = false
+                if case .idle = newMode {
+                    if reduceMotion || !(oldMode.isExpanded || oldMode.isAlert) {
+                        isIdleContentVisible = true
+                    } else {
+                        isIdleContentVisible = false
+                        withAnimation(.easeOut(duration: 0.12).delay(0.11)) {
+                            isIdleContentVisible = true
+                        }
+                    }
+                } else {
+                    isIdleContentVisible = false
+                }
             }
         }
     }
@@ -206,5 +225,6 @@ private struct ShellAnimationKey: Equatable {
     let bottomRadius: CGFloat
     let taperedChinInset: CGFloat
     let leftLeadingInset: CGFloat
+    let activeTheme: NotchThemePreset
     let isDragTargeted: Bool
 }

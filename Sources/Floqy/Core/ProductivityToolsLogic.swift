@@ -50,6 +50,35 @@ struct StagedFileItem: Identifiable, Equatable {
         kind == .image || kind == .pdf
     }
 
+    var baseName: String {
+        url.deletingPathExtension().lastPathComponent
+    }
+
+    static func renamedURL(from sourceURL: URL, newBaseName: String) -> URL? {
+        let trimmed = newBaseName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty,
+              trimmed != ".",
+              trimmed != "..",
+              !trimmed.contains("/"),
+              !trimmed.contains(":"),
+              !trimmed.contains("\0") else {
+            return nil
+        }
+
+        let ext = sourceURL.pathExtension
+        let finalFilename: String
+        if ext.isEmpty || trimmed.lowercased().hasSuffix(".\(ext.lowercased())") {
+            finalFilename = trimmed
+        } else {
+            finalFilename = "\(trimmed).\(ext)"
+        }
+
+        return sourceURL
+            .deletingLastPathComponent()
+            .appendingPathComponent(finalFilename)
+            .standardizedFileURL
+    }
+
     static func classify(pathExtension: String) -> TrayFileKind {
         let ext = pathExtension.trimmingCharacters(in: CharacterSet(charactersIn: ".")).lowercased()
         switch ext {

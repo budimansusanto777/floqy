@@ -907,74 +907,89 @@ struct HomeTabView: View {
 // MARK: - 2. Files Smart Tray Tab
 
 struct FilesTabView: View {
+    @Environment(\.notchThemePreset) private var themePreset
     @ObservedObject var manager: NotchManager
     @ObservedObject var filesTray: FilesTrayService
+    @State private var editingItemID: UUID?
+    @State private var renameDraft: String = ""
+    @FocusState private var isRenameFocused: Bool
 
     var body: some View {
+        let palette = NotchColors.palette(for: themePreset)
+
         NotchCard {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    Label("Files Smart Tray", systemImage: "tray.and.arrow.down.fill")
-                        .font(.system(size: 12.5, weight: .semibold))
-                        .foregroundStyle(NotchColors.textPrimary)
+            VStack(alignment: .leading, spacing: 7) {
+                HStack(spacing: 6) {
+                    Label(
+                        filesTray.items.isEmpty ? "Shelf" : "Shelf (\(filesTray.items.count))",
+                        systemImage: "tray.and.arrow.down.fill"
+                    )
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(palette.textPrimary)
+
                     Spacer()
+
                     if !filesTray.items.isEmpty {
                         Button("Clear All") {
                             filesTray.clearAll()
                         }
                         .buttonStyle(NotchInteractiveButtonStyle(cornerRadius: 6))
-                        .font(.system(size: 10.5, weight: .medium))
-                        .foregroundStyle(NotchColors.textSecondary)
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundStyle(palette.textSecondary)
                         .padding(.horizontal, 7)
                         .padding(.vertical, 3)
-                    }
-                    Button {
-                        manager.setPresentingFilePicker(true)
-                        filesTray.pickFilesFromPanel { count in
-                            manager.setPresentingFilePicker(false)
-                            if count > 0 {
-                                manager.showToast(count == 1 ? "Added 1 file" : "Added \(count) files")
-                            }
+
+                        Button {
+                            openFilePicker()
+                        } label: {
+                            Label("Add", systemImage: "plus")
+                                .font(.system(size: 10, weight: .semibold))
+                                .foregroundStyle(palette.accentPrimary)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 3)
                         }
-                    } label: {
-                        Label("Add", systemImage: "plus")
-                            .font(.system(size: 10.5, weight: .semibold))
-                            .foregroundStyle(NotchColors.accentPrimary)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 3)
+                        .buttonStyle(NotchInteractiveButtonStyle(cornerRadius: 6))
+                    } else {
+                        Button {
+                            openFilePicker()
+                        } label: {
+                            Label("Browse", systemImage: "plus")
+                                .font(.system(size: 10.5, weight: .semibold))
+                                .foregroundStyle(palette.accentForeground)
+                                .padding(.horizontal, 9)
+                                .padding(.vertical, 4)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                        .fill(palette.accentPrimary)
+                                )
+                        }
+                        .buttonStyle(.plain)
                     }
-                    .buttonStyle(NotchInteractiveButtonStyle(cornerRadius: 6))
                 }
 
                 if filesTray.items.isEmpty {
                     Button {
-                        manager.setPresentingFilePicker(true)
-                        filesTray.pickFilesFromPanel { count in
-                            manager.setPresentingFilePicker(false)
-                            if count > 0 {
-                                manager.showToast(count == 1 ? "Added 1 file" : "Added \(count) files")
-                            }
-                        }
+                        openFilePicker()
                     } label: {
-                        VStack(spacing: 6) {
+                        VStack(spacing: 5) {
                             Image(systemName: "tray.and.arrow.down")
                                 .font(.system(size: 18, weight: .medium))
-                                .foregroundStyle(NotchColors.textPrimary)
-                            Text("Drop files onto notch")
+                                .foregroundStyle(palette.textPrimary)
+                            Text("Drop files onto the notch")
                                 .font(.system(size: 12, weight: .semibold))
-                                .foregroundStyle(NotchColors.textPrimary)
-                            Text("Click to browse · Drag out anytime · AirDrop · Compress · OCR")
+                                .foregroundStyle(palette.textPrimary)
+                            Text("Auto-catches screenshots · Drag cards out · AirDrop · Compress · OCR")
                                 .font(.system(size: 10.5))
-                                .foregroundStyle(NotchColors.textSecondary)
+                                .foregroundStyle(palette.textSecondary)
                         }
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .background(
-                            RoundedRectangle(cornerRadius: 11)
-                                .fill(NotchColors.controlSubtle)
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .fill(palette.controlSubtle)
                                 .overlay(
-                                    RoundedRectangle(cornerRadius: 11)
+                                    RoundedRectangle(cornerRadius: 10, style: .continuous)
                                         .strokeBorder(
-                                            NotchColors.controlBorder.opacity(0.75),
+                                            palette.controlBorder.opacity(0.75),
                                             style: StrokeStyle(lineWidth: 1.5, dash: [5, 4])
                                         )
                                 )
@@ -982,166 +997,381 @@ struct FilesTabView: View {
                     }
                     .buttonStyle(.plain)
                 } else {
-                    let columns = Array(repeating: GridItem(.flexible(), spacing: 6), count: 3)
-                    ScrollView(.vertical, showsIndicators: false) {
-                        LazyVGrid(columns: columns, spacing: 6) {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        LazyHStack(spacing: 7) {
                             ForEach(filesTray.items) { item in
-                                fileTile(item)
+                                stripCard(item, palette: palette)
                             }
                         }
+                        .padding(.vertical, 1)
                     }
+                    .frame(maxHeight: .infinity)
 
                     if let selected = filesTray.selectedItem {
-                        HStack(spacing: 6) {
-                            Text(selected.name)
-                                .font(.system(size: 10.5, weight: .medium))
-                                .foregroundStyle(NotchColors.textSecondary)
-                                .lineLimit(1)
-
-                            Spacer(minLength: 4)
-
-                            if filesTray.isProcessing {
-                                ProgressView()
-                                    .controlSize(.small)
-                            }
-
-                            Button("AirDrop") {
-                                manager.showToast(filesTray.shareViaAirDrop(selected))
-                            }
-                            .buttonStyle(NotchInteractiveButtonStyle(cornerRadius: 6))
-                            .font(.system(size: 10.5, weight: .medium))
-                            .foregroundStyle(NotchColors.accentPrimary)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 4)
-
-                            Button("Compress") {
-                                Task {
-                                    let message = await filesTray.compress(selected)
-                                    manager.showToast(message)
-                                }
-                            }
-                            .buttonStyle(NotchInteractiveButtonStyle(cornerRadius: 6))
-                            .font(.system(size: 10.5, weight: .medium))
-                            .foregroundStyle(selected.supportsCompression ? NotchColors.textPrimary : NotchColors.textSecondary.opacity(0.5))
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 4)
-                            .disabled(!selected.supportsCompression || filesTray.isProcessing)
-
-                            Button("OCR") {
-                                Task {
-                                    let result = await filesTray.extractOCRText(selected)
-                                    switch result {
-                                    case .success:
-                                        manager.showToast("OCR text copied to clipboard")
-                                    case .failure(let error):
-                                        manager.showToast(error.localizedDescription)
-                                    }
-                                }
-                            }
-                            .buttonStyle(NotchInteractiveButtonStyle(cornerRadius: 6))
-                            .font(.system(size: 10.5, weight: .medium))
-                            .foregroundStyle(selected.supportsOCR ? NotchColors.textPrimary : NotchColors.textSecondary.opacity(0.5))
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 4)
-                            .disabled(!selected.supportsOCR || filesTray.isProcessing)
-                        }
-                        .padding(.top, 2)
+                        commandDock(for: selected, palette: palette)
                     }
                 }
+            }
+        }
+        .onChange(of: filesTray.selectedID) { _, newID in
+            if let editingItemID, editingItemID != newID {
+                cancelRename()
+            }
+        }
+        .onDisappear {
+            if editingItemID != nil {
+                cancelRename()
             }
         }
     }
 
-    private func fileTile(_ item: StagedFileItem) -> some View {
-        let isSelected = filesTray.selectedItem?.id == item.id
-        return Group {
-            if item.kind == .image {
-                HStack(spacing: 7) {
-                    thumbnailPreview(for: item)
-                    tileDetailsColumn(for: item)
-                }
-                .onAppear {
-                    filesTray.ensureThumbnail(for: item)
-                }
-            } else {
-                tileDetailsColumn(for: item)
+    private func openFilePicker() {
+        manager.setPresentingFilePicker(true)
+        filesTray.pickFilesFromPanel { count in
+            manager.setPresentingFilePicker(false)
+            if count > 0 {
+                manager.showToast(count == 1 ? "Added 1 file" : "Added \(count) files")
             }
         }
-        .padding(7)
-        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func stripCard(_ item: StagedFileItem, palette: NotchPalette) -> some View {
+        let isSelected = filesTray.selectedItem?.id == item.id
+
+        return VStack(alignment: .leading, spacing: 5) {
+            previewBox(for: item, palette: palette)
+
+            VStack(alignment: .leading, spacing: 1) {
+                Text(item.name)
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundStyle(palette.textPrimary)
+                    .lineLimit(1)
+
+                Text(item.formattedSize)
+                    .font(.system(size: 9, design: .monospaced))
+                    .foregroundStyle(palette.textSecondary)
+                    .lineLimit(1)
+            }
+        }
+        .padding(6)
+        .frame(width: 118, alignment: .leading)
         .background(
-            RoundedRectangle(cornerRadius: 8)
-                .fill(isSelected ? NotchColors.controlSelected : NotchColors.controlSubtle)
+            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                .fill(isSelected ? palette.controlSelected : palette.controlSubtle)
                 .overlay(
-                    RoundedRectangle(cornerRadius: 8)
-                        .stroke(isSelected ? NotchColors.accentPrimary : NotchColors.cardBorder, lineWidth: 1)
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        .stroke(isSelected ? palette.accentPrimary : palette.cardBorder, lineWidth: 1)
                 )
         )
-        .contentShape(RoundedRectangle(cornerRadius: 8))
+        .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+        .onAppear {
+            if item.kind == .image {
+                filesTray.ensureThumbnail(for: item)
+            }
+        }
         .onTapGesture {
             filesTray.selectedID = item.id
         }
         .onDrag {
             NSItemProvider(object: item.url as NSURL)
         }
-    }
+        .contextMenu {
+            Button {
+                filesTray.selectedID = item.id
+                startRename(item)
+            } label: {
+                Label("Rename…", systemImage: "pencil")
+            }
 
-    private func thumbnailPreview(for item: StagedFileItem) -> some View {
-        Group {
-            if let thumb = filesTray.thumbnail(for: item.id) {
-                Image(nsImage: thumb)
-                    .resizable()
-                    .scaledToFill()
-            } else {
-                Image(systemName: "photo")
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(NotchColors.textSecondary)
+            Button {
+                filesTray.remove(item.id)
+            } label: {
+                Label("Remove from Shelf", systemImage: "xmark.circle")
+            }
+
+            Divider()
+
+            Button(role: .destructive) {
+                trashItem(item)
+            } label: {
+                Label("Move to Trash", systemImage: "trash")
             }
         }
-        .frame(width: 44, height: 44)
-        .background(NotchColors.controlSurface)
-        .clipShape(RoundedRectangle(cornerRadius: 6))
-        .overlay(
-            RoundedRectangle(cornerRadius: 6)
-                .stroke(NotchColors.cardBorder, lineWidth: 1)
+    }
+
+    private func previewBox(for item: StagedFileItem, palette: NotchPalette) -> some View {
+        ZStack(alignment: .topLeading) {
+            Group {
+                if item.kind == .image, let thumb = filesTray.thumbnail(for: item.id) {
+                    Image(nsImage: thumb)
+                        .resizable()
+                        .scaledToFill()
+                } else {
+                    Image(systemName: symbolName(for: item.kind))
+                        .font(.system(size: 18, weight: .medium))
+                        .foregroundStyle(symbolColor(for: item.kind, palette: palette))
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .frame(height: 50)
+            .background(palette.controlSurface)
+            .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .stroke(palette.cardBorder, lineWidth: 1)
+            )
+
+            Text(item.kind.rawValue)
+                .font(.system(size: 8, weight: .bold, design: .monospaced))
+                .foregroundStyle(palette.textPrimary)
+                .padding(.horizontal, 4)
+                .padding(.vertical, 1.5)
+                .background(
+                    RoundedRectangle(cornerRadius: 4, style: .continuous)
+                        .fill(palette.notchBackground.opacity(0.9))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                .stroke(palette.cardBorder, lineWidth: 0.75)
+                        )
+                )
+                .padding(4)
+        }
+    }
+
+    private func commandDock(for selected: StagedFileItem, palette: NotchPalette) -> some View {
+        let isEditing = editingItemID == selected.id
+
+        return HStack(spacing: 6) {
+            Text(selected.kind.rawValue)
+                .font(.system(size: 8.5, weight: .bold, design: .monospaced))
+                .foregroundStyle(palette.accentForeground)
+                .padding(.horizontal, 5)
+                .padding(.vertical, 2)
+                .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(palette.accentPrimary))
+
+            if isEditing {
+                TextField("File name", text: $renameDraft)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundStyle(palette.textPrimary)
+                    .focused($isRenameFocused)
+                    .onSubmit {
+                        commitRename(selected)
+                    }
+                    .onKeyPress(.escape) {
+                        cancelRename()
+                        return .handled
+                    }
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 3)
+                    .background(
+                        RoundedRectangle(cornerRadius: 5, style: .continuous)
+                            .fill(palette.notchBackground)
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                    .stroke(palette.accentPrimary, lineWidth: 1)
+                            )
+                    )
+
+                if !selected.url.pathExtension.isEmpty {
+                    Text(".\(selected.url.pathExtension)")
+                        .font(.system(size: 9.5, design: .monospaced))
+                        .foregroundStyle(palette.textSecondary)
+                        .fixedSize()
+                }
+
+                Button {
+                    commitRename(selected)
+                } label: {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 9.5, weight: .bold))
+                        .foregroundStyle(palette.statusHealthy)
+                        .frame(width: 20, height: 20)
+                }
+                .buttonStyle(NotchInteractiveButtonStyle(cornerRadius: 5))
+                .accessibilityLabel("Save file name")
+
+                Button {
+                    cancelRename()
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 9, weight: .semibold))
+                        .foregroundStyle(palette.textSecondary)
+                        .frame(width: 20, height: 20)
+                }
+                .buttonStyle(NotchInteractiveButtonStyle(cornerRadius: 5))
+                .accessibilityLabel("Cancel rename")
+            } else {
+                Text(selected.name)
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundStyle(palette.textPrimary)
+                    .lineLimit(1)
+
+                Text(selected.formattedSize)
+                    .font(.system(size: 9.5, design: .monospaced))
+                    .foregroundStyle(palette.textSecondary)
+                    .lineLimit(1)
+                    .fixedSize()
+
+                Button {
+                    startRename(selected)
+                } label: {
+                    Image(systemName: "pencil")
+                        .font(.system(size: 9.5, weight: .medium))
+                        .foregroundStyle(palette.textSecondary)
+                        .frame(width: 18, height: 18)
+                }
+                .buttonStyle(NotchInteractiveButtonStyle(cornerRadius: 5))
+                .disabled(filesTray.isProcessing)
+                .help("Rename file")
+                .accessibilityLabel("Rename \(selected.name)")
+
+                Spacer(minLength: 4)
+
+                if filesTray.isProcessing {
+                    ProgressView()
+                        .controlSize(.small)
+                }
+
+                Button("AirDrop") {
+                    manager.showToast(filesTray.shareViaAirDrop(selected))
+                }
+                .buttonStyle(.plain)
+                .font(.system(size: 10, weight: .bold))
+                .foregroundStyle(palette.accentForeground)
+                .padding(.horizontal, 9)
+                .padding(.vertical, 4)
+                .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(palette.accentPrimary))
+
+                Button("Compress") {
+                    Task {
+                        let message = await filesTray.compress(selected)
+                        manager.showToast(message)
+                    }
+                }
+                .buttonStyle(NotchInteractiveButtonStyle(cornerRadius: 6))
+                .font(.system(size: 10, weight: .medium))
+                .foregroundStyle(selected.supportsCompression ? palette.textPrimary : palette.textSecondary.opacity(0.5))
+                .padding(.horizontal, 7)
+                .padding(.vertical, 4)
+                .disabled(!selected.supportsCompression || filesTray.isProcessing)
+
+                Button("OCR") {
+                    Task {
+                        let result = await filesTray.extractOCRText(selected)
+                        switch result {
+                        case .success:
+                            manager.showToast("OCR text copied to clipboard")
+                        case .failure(let error):
+                            manager.showToast(error.localizedDescription)
+                        }
+                    }
+                }
+                .buttonStyle(NotchInteractiveButtonStyle(cornerRadius: 6))
+                .font(.system(size: 10, weight: .medium))
+                .foregroundStyle(selected.supportsOCR ? palette.textPrimary : palette.textSecondary.opacity(0.5))
+                .padding(.horizontal, 7)
+                .padding(.vertical, 4)
+                .disabled(!selected.supportsOCR || filesTray.isProcessing)
+
+                Button {
+                    trashItem(selected)
+                } label: {
+                    Image(systemName: "trash")
+                        .font(.system(size: 9.5, weight: .medium))
+                        .foregroundStyle(palette.statusAlert)
+                        .frame(width: 20, height: 20)
+                }
+                .buttonStyle(NotchInteractiveButtonStyle(cornerRadius: 5))
+                .disabled(filesTray.isProcessing)
+                .help("Move to Trash")
+                .accessibilityLabel("Move \(selected.name) to Trash")
+
+                Button {
+                    filesTray.remove(selected.id)
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 9, weight: .semibold))
+                        .foregroundStyle(palette.textSecondary)
+                        .frame(width: 20, height: 20)
+                }
+                .buttonStyle(NotchInteractiveButtonStyle(cornerRadius: 5))
+                .help("Remove from Shelf")
+                .accessibilityLabel("Remove \(selected.name) from Shelf")
+            }
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 5)
+        .background(
+            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                .fill(palette.controlSubtle)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        .stroke(isEditing ? palette.accentPrimary : palette.cardBorder, lineWidth: 1)
+                )
         )
     }
 
-    private func tileDetailsColumn(for item: StagedFileItem) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
-            HStack(spacing: 4) {
-                Text(item.kind.rawValue)
-                    .font(.system(size: 9, weight: .bold, design: .monospaced))
-                    .foregroundStyle(NotchColors.notchBackground)
-                    .padding(.horizontal, 5)
-                    .padding(.vertical, 1)
-                    .background(RoundedRectangle(cornerRadius: 4).fill(NotchColors.accentPrimary))
-
-                Spacer(minLength: 2)
-
-                Button {
-                    filesTray.remove(item.id)
-                } label: {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 8.5, weight: .semibold))
-                        .foregroundStyle(NotchColors.textSecondary)
-                        .frame(width: 16, height: 16)
-                }
-                .buttonStyle(NotchInteractiveButtonStyle(cornerRadius: 4))
-                .accessibilityLabel("Remove \(item.name)")
-            }
-
-            Text(item.name)
-                .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(NotchColors.textPrimary)
-                .lineLimit(1)
-
-            Text(item.formattedSize)
-                .font(.system(size: 9.5, design: .monospaced))
-                .foregroundStyle(NotchColors.textSecondary)
-                .lineLimit(1)
+    private func startRename(_ item: StagedFileItem) {
+        editingItemID = item.id
+        renameDraft = item.baseName
+        manager.beginTextInput()
+        DispatchQueue.main.async {
+            isRenameFocused = true
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func commitRename(_ item: StagedFileItem) {
+        let draft = renameDraft
+        cancelRename()
+        switch filesTray.rename(item, toBaseName: draft) {
+        case .success(let updated):
+            if updated.name != item.name {
+                manager.showToast("Renamed to \(updated.name)")
+            }
+        case .failure(let error):
+            manager.showToast(error.localizedDescription)
+        }
+    }
+
+    private func cancelRename() {
+        editingItemID = nil
+        renameDraft = ""
+        isRenameFocused = false
+        manager.endTextInput()
+    }
+
+    private func trashItem(_ item: StagedFileItem) {
+        if editingItemID == item.id {
+            cancelRename()
+        }
+        switch filesTray.moveToTrash(item) {
+        case .success(let message):
+            manager.showToast(message)
+        case .failure(let error):
+            manager.showToast(error.localizedDescription)
+        }
+    }
+
+    private func symbolName(for kind: TrayFileKind) -> String {
+        switch kind {
+        case .image: return "photo"
+        case .pdf: return "doc.richtext"
+        case .video: return "film"
+        case .audio: return "waveform"
+        case .code: return "chevron.left.forwardslash.chevron.right"
+        case .document: return "doc.text"
+        case .other: return "doc"
+        }
+    }
+
+    private func symbolColor(for kind: TrayFileKind, palette: NotchPalette) -> Color {
+        switch kind {
+        case .pdf: return palette.statusAlert
+        case .code, .image: return palette.accentPrimary
+        case .video, .audio: return palette.focusAccent
+        case .document, .other: return palette.textSecondary
+        }
     }
 }
 

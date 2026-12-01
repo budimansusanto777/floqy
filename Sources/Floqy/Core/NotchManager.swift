@@ -509,7 +509,7 @@ final class NotchManager: ObservableObject {
 
         if (panel?.frame ?? targetFrame) != targetFrame {
             // Wait until the closing spring finishes before shrinking the NSWindow to its final bounds.
-            let shrinkDelayNs: UInt64 = reduceMotion ? 180_000_000 : 340_000_000
+            let shrinkDelayNs: UInt64 = reduceMotion ? 180_000_000 : 360_000_000
             panelShrinkTask = Task { [weak self] in
                 try? await Task.sleep(nanoseconds: shrinkDelayNs)
                 guard !Task.isCancelled, let self else { return }
@@ -531,12 +531,9 @@ final class NotchManager: ObservableObject {
         guard let panel else { return }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        panel.setFrame(frame, display: true)
+        panel.setFrame(frame, display: false)
         panel.contentView?.layoutSubtreeIfNeeded()
-        panel.contentView?.needsDisplay = true
-        panel.displayIfNeeded()
         CATransaction.commit()
-        CATransaction.flush()
     }
 
     func toggleExpanded() {

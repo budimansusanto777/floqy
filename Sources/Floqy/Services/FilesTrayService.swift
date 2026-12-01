@@ -243,6 +243,55 @@ final class FilesTrayService: ObservableObject {
         if let removed = items.first(where: { $0.id == id }) {
             cleanupManagedTempFile(removed.url)
         }
+        detachItem(id)
+    }
+
+    func rename(_ item: StagedFileItem, toBaseName newBaseName: String) -> Result<StagedFileItem, Error> {
+        let sourceURL = item.url.standardizedFileURL
+        guard FileManager.default.fileExists(atPath: sourceURL.path) else {
+            return .failure(FilesTrayError.processingFailed("Original file no longer exists"))
+        }
+        guard let targetURL = StagedFileItem.renamedURL(from: sourceURL, newBaseName: newBaseName) else {
+            return .failure(FilesTrayError.processingFailed("Invalid file name"))
+        }
+        if targetURL == sourceURL {
+            return .success(item)
+        }
+
+        let isCaseOnlyChange = targetURL.path.lowercased() == sourceURL.path.lowercased()
+        if !isCaseOnlyChange && FileManager.default.fileExists(atPath: targetURL.path) {
+            return .failure(FilesTrayError.processingFailed("A file named \(targetURL.lastPathComponent) already exists"))
+        }
+
+        if let watchedDir = watchedDirectoryURL?.standardizedFileURL,
+           targetURL.deletingLastPathComponent().standardizedFileURL == watchedDir {
+            knownScreenshotNames.insert(targetURL.lastPathComponent)
+        }
+
+        do {
+            try FileManager.default.moveItem(at: sourceURL, to: targetURL)
+            let updated = StagedFileItem(id: item.id, url: targetURL, byteSize: item.byteSize)
+            if let index = items.firstIndex(where: { $0.id == item.id }) {
+                items[index] = updated
+            }
+            return .success(updated)
+        } catch {
+            return .failure(error)
+        }
+    }
+
+    func moveToTrash(_ item: StagedFileItem) -> Result<String, Error> {
+        do {
+            try FileManager.default.trashItem(at: item.url, resultingItemURL: nil)
+            knownScreenshotNames.remove(item.url.lastPathComponent)
+            detachItem(item.id)
+            return .success("Moved \(item.name) to Trash")
+        } catch {
+            return .failure(error)
+        }
+    }
+
+    private func detachItem(_ id: UUID) {
         thumbnails.removeValue(forKey: id)
         pendingThumbnailIDs.remove(id)
         items.removeAll { $0.id == id }
