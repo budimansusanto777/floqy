@@ -49,7 +49,8 @@ enum NotchMode: Equatable, Hashable {
         hasActiveAIWork: Bool = false,
         isMemoryAlertActive: Bool = false,
         isNetworkDisconnected: Bool = false,
-        isMusicPlaying: Bool
+        isMusicPlaying: Bool,
+        isCaffeineActive: Bool = false
     ) -> NotchMode {
         if let activeAlert {
             return .alert(activeAlert)
@@ -62,7 +63,8 @@ enum NotchMode: Equatable, Hashable {
             hasActiveAIWork: hasActiveAIWork,
             isMemoryAlertActive: isMemoryAlertActive,
             isNetworkDisconnected: isNetworkDisconnected,
-            isMusicPlaying: isMusicPlaying
+            isMusicPlaying: isMusicPlaying,
+            isCaffeineActive: isCaffeineActive
         )
         if let primary = active.first {
             return .compact(primary)
@@ -88,6 +90,7 @@ enum CompactActivity: String, CaseIterable, Identifiable, Hashable {
     case ai
     case memory
     case network
+    case caffeine
 
     var id: String { rawValue }
 
@@ -99,12 +102,13 @@ enum CompactActivity: String, CaseIterable, Identifiable, Hashable {
         case .ai: return "AI Agent"
         case .memory: return "Memory"
         case .network: return "Network"
+        case .caffeine: return "Keep Awake"
         }
     }
 
     var targetTab: NotchTab {
         switch self {
-        case .music, .meeting: return .home
+        case .music, .meeting, .caffeine: return .home
         case .pomodoro: return .notes
         case .ai: return .ai
         case .memory, .network: return .system
@@ -119,7 +123,8 @@ enum CompactActivity: String, CaseIterable, Identifiable, Hashable {
         hasActiveAIWork: Bool = false,
         isMemoryAlertActive: Bool = false,
         isNetworkDisconnected: Bool = false,
-        isMusicPlaying: Bool
+        isMusicPlaying: Bool,
+        isCaffeineActive: Bool = false
     ) -> [CompactActivity] {
         var result: [CompactActivity] = []
         if hasMeetingHeadsUp { result.append(.meeting) }
@@ -131,6 +136,7 @@ enum CompactActivity: String, CaseIterable, Identifiable, Hashable {
         if !pomodoroRunning && pomodoroPaused && showPausedPomodoroInNotch {
             result.append(.pomodoro)
         }
+        if isCaffeineActive { result.append(.caffeine) }
         return result
     }
 

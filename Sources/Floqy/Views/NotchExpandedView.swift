@@ -126,7 +126,8 @@ struct NotchExpandedView: View {
                     music: manager.music,
                     calendar: manager.calendar,
                     productivity: manager.productivity,
-                    system: manager.system
+                    hardware: manager.hardware,
+                    caffeine: manager.caffeine
                 )
             case .files:
                 FilesTabView(

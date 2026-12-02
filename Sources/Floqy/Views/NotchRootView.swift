@@ -150,6 +150,7 @@ struct NotchRootView: View {
                         productivity: manager.productivity,
                         system: manager.system,
                         ai: manager.ai,
+                        caffeine: manager.caffeine,
                         activity: activity
                     )
                     .frame(width: activityCompactSize.width, height: activityCompactSize.height)

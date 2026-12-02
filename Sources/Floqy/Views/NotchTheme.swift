@@ -322,6 +322,43 @@ struct NotchSwitchToggleStyle: ToggleStyle {
     }
 }
 
+/// Vector Bluetooth rune used because SF Symbols omits the Bluetooth trademark glyph.
+struct BluetoothSymbolShape: Shape {
+    static func cgPath(in rect: CGRect) -> CGPath {
+        let side = min(rect.width, rect.height)
+        let ox = rect.midX - side / 2
+        let oy = rect.midY - side / 2
+        func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+            CGPoint(x: ox + x * side, y: oy + y * side)
+        }
+        let path = CGMutablePath()
+        path.move(to: pt(0.25, 0.675))
+        path.addLine(to: pt(0.75, 0.325))
+        path.addLine(to: pt(0.50, 0.10))
+        path.addLine(to: pt(0.50, 0.90))
+        path.addLine(to: pt(0.75, 0.675))
+        path.addLine(to: pt(0.25, 0.325))
+        return path
+    }
+
+    func path(in rect: CGRect) -> Path {
+        Path(Self.cgPath(in: rect))
+    }
+}
+
+/// Entry definition for rich native NSMenu popups with headers, icons, and separators.
+enum NotchMenuEntry {
+    case header(title: String, symbolName: String? = nil)
+    case action(
+        title: String,
+        symbolName: String? = nil,
+        isChecked: Bool = false,
+        isEnabled: Bool = true,
+        handler: @MainActor () -> Void
+    )
+    case separator
+}
+
 /// Presents a native AppKit context menu that remains visible and reliable inside non-activating panels.
 enum NotchPopupMenu {
     @MainActor
@@ -330,32 +367,87 @@ enum NotchPopupMenu {
         selected: T,
         onSelect: @escaping @MainActor (T) -> Void
     ) {
+        let entries = items.map { item in
+            NotchMenuEntry.action(title: item.title, isChecked: item.value == selected) {
+                onSelect(item.value)
+            }
+        }
+        showMenu(entries: entries, positionAtSelection: true)
+    }
+
+    @MainActor
+    static func showMenu(entries: [NotchMenuEntry], positionAtSelection: Bool = false) {
         let menu = NSMenu()
-        let handler = PopupMenuActionHandler { index in
-            guard items.indices.contains(index) else { return }
-            onSelect(items[index].value)
+        menu.autoenablesItems = false
+        var handlers: [Int: @MainActor () -> Void] = [:]
+        var nextTag = 0
+
+        for entry in entries {
+            switch entry {
+            case .separator:
+                menu.addItem(.separator())
+            case .header(let title, let symbolName):
+                let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+                item.isEnabled = false
+                item.image = symbolImage(named: symbolName)
+                menu.addItem(item)
+            case .action(let title, let symbolName, let isChecked, let isEnabled, let handler):
+                let tag = nextTag
+                nextTag += 1
+                handlers[tag] = handler
+                let item = NSMenuItem(
+                    title: title,
+                    action: #selector(PopupMenuActionHandler.handleSelection(_:)),
+                    keyEquivalent: ""
+                )
+                item.tag = tag
+                item.isEnabled = isEnabled
+                item.state = isChecked ? .on : .off
+                item.image = symbolImage(named: symbolName)
+                menu.addItem(item)
+            }
+        }
+
+        let dispatcher = PopupMenuActionHandler { index in
+            handlers[index]?()
+        }
+        for item in menu.items where item.action != nil {
+            item.target = dispatcher
         }
         objc_setAssociatedObject(
             menu,
             &PopupMenuActionHandler.associationKey,
-            handler,
+            dispatcher,
             .OBJC_ASSOCIATION_RETAIN_NONATOMIC
         )
 
-        for (index, item) in items.enumerated() {
-            let menuItem = NSMenuItem(
-                title: item.title,
-                action: #selector(PopupMenuActionHandler.handleSelection(_:)),
-                keyEquivalent: ""
-            )
-            menuItem.target = handler
-            menuItem.tag = index
-            menuItem.state = (item.value == selected) ? .on : .off
-            menu.addItem(menuItem)
-        }
-
-        let selectedItem = menu.items.first(where: { $0.state == .on })
+        // Positioning nil drops the menu downward from the top-edge notch instead of pushing headers off-screen.
+        let selectedItem = positionAtSelection ? menu.items.first(where: { $0.state == .on }) : nil
         menu.popUp(positioning: selectedItem, at: NSEvent.mouseLocation, in: nil)
+    }
+
+    private static func symbolImage(named name: String?) -> NSImage? {
+        guard let name else { return nil }
+        if name == HardwareStatusLogic.bluetoothSymbolToken {
+            let size = NSSize(width: 14, height: 14)
+            let image = NSImage(size: size, flipped: true) { bounds in
+                guard let ctx = NSGraphicsContext.current?.cgContext else { return false }
+                ctx.setStrokeColor(NSColor.black.cgColor)
+                ctx.setLineWidth(1.4)
+                ctx.setLineCap(.round)
+                ctx.setLineJoin(.round)
+                ctx.addPath(BluetoothSymbolShape.cgPath(in: bounds.insetBy(dx: 1, dy: 1)))
+                ctx.strokePath()
+                return true
+            }
+            image.isTemplate = true
+            return image
+        }
+        guard let base = NSImage(systemSymbolName: name, accessibilityDescription: nil) else {
+            return nil
+        }
+        let config = NSImage.SymbolConfiguration(pointSize: 13, weight: .medium)
+        return base.withSymbolConfiguration(config) ?? base
     }
 }
 

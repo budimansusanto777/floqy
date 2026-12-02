@@ -104,6 +104,8 @@ cat > "${CONTENTS_DIR}/Info.plist" <<EOF
     <string>Floqy controls playback and reads track metadata from Spotify and Apple Music.</string>
     <key>NSCameraUsageDescription</key>
     <string>Floqy uses your Mac camera briefly when you open Quick Camera Mirror before joining a meeting.</string>
+    <key>NSBluetoothAlwaysUsageDescription</key>
+    <string>Floqy reads paired Bluetooth devices so you can check battery levels and connect or disconnect accessories from the notch.</string>
 </dict>
 </plist>
 EOF

@@ -163,6 +163,7 @@ final class NotchManager: ObservableObject {
     let terminal: TerminalService
     let hardware = HardwareStatusService()
     let cameraMirror = CameraMirrorService()
+    let caffeine = CaffeineService()
 
     var onOpenFullSettings: (() -> Void)?
 
@@ -306,6 +307,7 @@ final class NotchManager: ObservableObject {
         calendar.stop()
         clipboard.stop()
         filesTray.stopScreenshotWatcher()
+        caffeine.stop()
     }
 
     private func startServices() {
@@ -344,6 +346,16 @@ final class NotchManager: ObservableObject {
         }
         hardware.onHeadphoneLowBattery = { [weak self] status, level in
             self?.triggerHeadphoneLowBatteryAlert(status, isCritical: level.isCritical)
+        }
+
+        caffeine.onStateChanged = { [weak self] in
+            self?.syncCollapsedMode()
+        }
+        caffeine.onExpired = { [weak self] in
+            guard let self else { return }
+            if self.mode.isExpanded {
+                self.showToast("Keep Awake ended")
+            }
         }
 
         music.$track
@@ -408,7 +420,9 @@ final class NotchManager: ObservableObject {
         system.setSystemTabVisible(newMode.isExpanded && !isShowingInlineSettings && activeTab == .system)
         if newMode.isExpanded {
             calendar.refreshIfStale()
-            if activeTab == .files {
+            if activeTab == .home {
+                hardware.refreshBluetoothIfAuthorized()
+            } else if activeTab == .files {
                 filesTray.ensureScreenshotWatcherActive()
             }
             checkForUpdatesIfDue()
@@ -437,6 +451,7 @@ final class NotchManager: ObservableObject {
         system.setSystemTabVisible(targetMode.isExpanded && tab == .system)
         if tab == .home {
             calendar.refreshIfStale()
+            hardware.refreshBluetoothIfAuthorized()
         } else if tab == .files {
             filesTray.ensureScreenshotWatcherActive()
         }
@@ -576,7 +591,8 @@ final class NotchManager: ObservableObject {
             hasActiveAIWork: ai.workingAgent != nil,
             isMemoryAlertActive: isMemoryAlert,
             isNetworkDisconnected: system.network.status.isDisconnected,
-            isMusicPlaying: music.track?.isPlaying == true
+            isMusicPlaying: music.track?.isPlaying == true,
+            isCaffeineActive: caffeine.isActive
         )
         if activeCompactActivities != activeList {
             activeCompactActivities = activeList
@@ -766,6 +782,99 @@ final class NotchManager: ObservableObject {
         }
     }
 
+    func activateCaffeine(_ duration: CaffeineDuration) {
+        if caffeine.activate(duration: duration) {
+            if mode.isExpanded {
+                showToast("Keep Awake ON · \(duration.shortLabel)")
+            }
+        } else if mode.isExpanded {
+            showToast("Could not enable Keep Awake")
+        }
+    }
+
+    func deactivateCaffeine() {
+        caffeine.deactivate()
+        if mode.isExpanded {
+            showToast("Keep Awake OFF")
+        }
+    }
+
+    func showBluetoothQuickMenu() {
+        hardware.refreshBluetoothDevices()
+
+        var entries: [NotchMenuEntry] = [
+            .header(
+                title: HardwareStatusLogic.formatMacBatteryMenuLine(hardware.battery),
+                symbolName: hardware.battery?.isCharging == true ? "battery.100percent.bolt" : "battery.75percent"
+            ),
+            .separator
+        ]
+
+        if !hardware.isBluetoothPoweredOn {
+            entries.append(.header(title: "Bluetooth is Off", symbolName: HardwareStatusLogic.bluetoothSymbolToken))
+        } else if hardware.bluetoothDevices.isEmpty {
+            entries.append(.header(title: "No paired Bluetooth devices"))
+        } else {
+            let isBusy = hardware.busyBluetoothAddress != nil
+            for device in hardware.bluetoothDevices {
+                let isTargetBusy = hardware.busyBluetoothAddress == device.address
+                let rowTitle = isTargetBusy
+                    ? "\(device.name) (Working…)"
+                    : HardwareStatusLogic.formatBluetoothMenuRow(device)
+                entries.append(
+                    .action(
+                        title: rowTitle,
+                        symbolName: device.kind.systemImage,
+                        isChecked: device.isConnected,
+                        isEnabled: !isBusy
+                    ) { [weak self] in
+                        self?.toggleBluetoothDevice(device)
+                    }
+                )
+            }
+        }
+
+        entries.append(.separator)
+        entries.append(
+            .action(title: "Refresh Devices", symbolName: "arrow.clockwise") { [weak self] in
+                self?.hardware.refreshBluetoothDevices()
+                self?.showToast("Bluetooth refreshed")
+            }
+        )
+        entries.append(
+            .action(title: "Open Bluetooth Settings…", symbolName: "gearshape") { [weak self] in
+                self?.hardware.openBluetoothSettings()
+            }
+        )
+
+        NotchPopupMenu.showMenu(entries: entries)
+    }
+
+    func toggleBluetoothDevice(_ device: BluetoothDeviceStatus) {
+        if mode.isExpanded {
+            showToast(device.isConnected ? "Disconnecting \(device.name)…" : "Connecting \(device.name)…")
+        }
+        hardware.toggleBluetoothConnection(address: device.address) { [weak self] outcome in
+            guard let self else { return }
+            switch outcome {
+            case .connected(let name):
+                if self.mode.isExpanded {
+                    self.showToast("Connected \(name)")
+                }
+            case .disconnected(let name):
+                if self.mode.isExpanded {
+                    self.showToast("Disconnected \(name)")
+                }
+            case .bluetoothOff:
+                self.showToast("Bluetooth is off")
+            case .deviceNotFound:
+                self.showToast("\(device.name) not found")
+            case .failed(let name):
+                self.showToast("Could not reach \(name)")
+            }
+        }
+    }
+
     func dismissActiveAlert() {
         alertAutoDismissTask?.cancel()
         if case .cameraMirror = activeAlert {
@@ -917,7 +1026,7 @@ final class NotchManager: ObservableObject {
         if activity == .ai && ai.workingState == .permission {
             return true
         }
-        if activity == .music {
+        if activity == .music || activity == .caffeine {
             return NotchGeometry.isPointInRightCompactZone(
                 point: point,
                 panelFrame: panel.frame,

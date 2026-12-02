@@ -11,6 +11,9 @@ final class StatusBarController: NSObject, NSWindowDelegate, NSMenuDelegate {
     private weak var notchManager: NotchManager?
     private var settingsWindow: NSWindow?
     private var updateMenuItem: NSMenuItem?
+    private var keepAwakeMenuItem: NSMenuItem?
+    private var keepAwakeTurnOffItem: NSMenuItem?
+    private var keepAwakeDurationItems: [CaffeineDuration: NSMenuItem] = [:]
 
     init(notchManager: NotchManager) {
         self.notchManager = notchManager
@@ -43,6 +46,37 @@ final class StatusBarController: NSObject, NSWindowDelegate, NSMenuDelegate {
         toggleItem.keyEquivalentModifierMask = [.command, .shift]
         toggleItem.target = self
         menu.addItem(toggleItem)
+
+        let keepAwakeSubmenu = NSMenu()
+        let turnOffItem = NSMenuItem(
+            title: "Turn Off",
+            action: #selector(turnOffKeepAwake),
+            keyEquivalent: ""
+        )
+        turnOffItem.target = self
+        keepAwakeSubmenu.addItem(turnOffItem)
+        self.keepAwakeTurnOffItem = turnOffItem
+
+        keepAwakeSubmenu.addItem(.separator())
+
+        var durationMap: [CaffeineDuration: NSMenuItem] = [:]
+        for duration in CaffeineDuration.allCases {
+            let item = NSMenuItem(
+                title: duration.title,
+                action: #selector(selectKeepAwakeDuration(_:)),
+                keyEquivalent: ""
+            )
+            item.representedObject = duration.rawValue
+            item.target = self
+            keepAwakeSubmenu.addItem(item)
+            durationMap[duration] = item
+        }
+        self.keepAwakeDurationItems = durationMap
+
+        let keepAwakeRoot = NSMenuItem(title: "Keep Awake", action: nil, keyEquivalent: "")
+        keepAwakeRoot.submenu = keepAwakeSubmenu
+        menu.addItem(keepAwakeRoot)
+        self.keepAwakeMenuItem = keepAwakeRoot
 
         menu.addItem(.separator())
 
@@ -122,6 +156,16 @@ final class StatusBarController: NSObject, NSWindowDelegate, NSMenuDelegate {
         notchManager?.showCompact(activity)
     }
 
+    @objc private func turnOffKeepAwake() {
+        notchManager?.deactivateCaffeine()
+    }
+
+    @objc private func selectKeepAwakeDuration(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String,
+              let duration = CaffeineDuration(rawValue: raw) else { return }
+        notchManager?.activateCaffeine(duration)
+    }
+
     @objc private func openSettings() {
         guard let notchManager else { return }
         if settingsWindow == nil {
@@ -158,6 +202,17 @@ final class StatusBarController: NSObject, NSWindowDelegate, NSMenuDelegate {
             updateMenuItem?.title = "Update Available (v\(version))…"
         } else {
             updateMenuItem?.title = "Check for Updates…"
+        }
+
+        if let caffeine = notchManager?.caffeine {
+            keepAwakeMenuItem?.title = caffeine.isActive
+                ? "Keep Awake (\(caffeine.badgeText))"
+                : "Keep Awake"
+            keepAwakeMenuItem?.state = caffeine.isActive ? .on : .off
+            keepAwakeTurnOffItem?.isEnabled = caffeine.isActive
+            for (duration, item) in keepAwakeDurationItems {
+                item.state = (caffeine.isActive && caffeine.activeDuration == duration) ? .on : .off
+            }
         }
     }
 

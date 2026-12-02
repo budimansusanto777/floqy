@@ -29,6 +29,7 @@ let package = Package(
                 .linkedFramework("ImageIO"),
                 .linkedFramework("UniformTypeIdentifiers"),
                 .linkedFramework("IOKit"),
+                .linkedFramework("IOBluetooth"),
                 .linkedFramework("CoreAudio"),
                 .linkedFramework("ServiceManagement"),
                 .linkedFramework("AVFoundation")

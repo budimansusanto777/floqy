@@ -36,7 +36,8 @@ struct HomeTabView: View {
     @ObservedObject var music: MusicService
     @ObservedObject var calendar: CalendarService
     @ObservedObject var productivity: ProductivityService
-    @ObservedObject var system: SystemMonitorService
+    @ObservedObject var hardware: HardwareStatusService
+    @ObservedObject var caffeine: CaffeineService
 
     private static let monthFormatter: DateFormatter = {
         let formatter = DateFormatter()
@@ -70,34 +71,12 @@ struct HomeTabView: View {
 
                 HStack(spacing: 6) {
                     pomodoroTile
-                    wingTile(
-                        title: "\(productivity.todos.filter { !$0.isDone }.count) todo",
-                        icon: "checklist",
-                        color: NotchColors.accentPrimary
-                    ) {
-                        manager.selectTab(.notes)
-                    }
-                    wingTile(
-                        title: "\(system.snapshot.usedPercent)%",
-                        icon: "memorychip",
-                        color: systemPressureColor(system.snapshot.pressureLevel)
-                    ) {
-                        manager.selectTab(.system)
-                    }
-                    .accessibilityLabel("Memory \(system.snapshot.usedPercent) percent")
-                    .help("Memory \(system.snapshot.usedPercent)%")
+                    caffeineTile
+                    bluetoothTile
                     mirrorTile
                 }
-                .frame(height: 38)
+                .frame(height: 44)
             }
-        }
-    }
-
-    private func systemPressureColor(_ level: MemoryPressureLevel) -> Color {
-        switch level {
-        case .nominal: return NotchColors.statusHealthy
-        case .warning: return NotchColors.statusWarning
-        case .critical: return NotchColors.statusAlert
         }
     }
 
@@ -821,82 +800,150 @@ struct HomeTabView: View {
     }
 
     private var pomodoroTile: some View {
-        Button {
+        stackedQuickTile(
+            title: productivity.pomodoro.formattedTime,
+            icon: productivity.pomodoro.isRunning ? "pause.fill" : "timer",
+            iconColor: NotchColors.focusAccent,
+            monospaced: true
+        ) {
             productivity.togglePomodoro()
-        } label: {
-            HStack(spacing: 4) {
-                Image(systemName: productivity.pomodoro.isRunning ? "pause.fill" : "timer")
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(NotchColors.focusAccent)
-                Text(productivity.pomodoro.formattedTime)
-                    .font(.system(size: 11, weight: .semibold, design: .monospaced))
-                    .foregroundStyle(NotchColors.textPrimary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.88)
-            }
-            .padding(.horizontal, 6)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(
-                RoundedRectangle(cornerRadius: 10)
-                    .fill(NotchColors.cardSurface)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 10)
-                            .stroke(NotchColors.cardBorder, lineWidth: 1)
-                    )
-            )
         }
-        .buttonStyle(NotchInteractiveButtonStyle(cornerRadius: 10))
         .accessibilityLabel(productivity.pomodoro.isRunning ? "Pause Pomodoro" : "Start Pomodoro")
     }
 
-    private var mirrorTile: some View {
-        Button {
-            manager.openCameraMirror()
-        } label: {
-            Image(systemName: "camera.fill")
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(NotchColors.accentPrimary)
-                .frame(width: 38, height: 38)
-                .background(
-                    RoundedRectangle(cornerRadius: 10)
-                        .fill(NotchColors.cardSurface)
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 10)
-                                .stroke(NotchColors.cardBorder, lineWidth: 1)
-                        )
-                )
+    private var caffeineTile: some View {
+        let isActive = caffeine.isActive
+        let accent = isActive ? NotchColors.focusAccent : NotchColors.textSecondary
+        return stackedQuickTile(
+            title: caffeine.badgeText,
+            icon: isActive ? "cup.and.saucer.fill" : "cup.and.saucer",
+            iconColor: accent,
+            titleColor: accent,
+            monospaced: true,
+            isHighlighted: isActive
+        ) {
+            if isActive {
+                manager.deactivateCaffeine()
+            } else {
+                NotchPopupMenu.show(
+                    items: CaffeineDuration.allCases.map { ($0.title, $0) },
+                    selected: caffeine.activeDuration
+                ) { chosen in
+                    manager.activateCaffeine(chosen)
+                }
+            }
         }
-        .buttonStyle(NotchInteractiveButtonStyle(cornerRadius: 10))
+        .contextMenu {
+            ForEach(CaffeineDuration.allCases) { duration in
+                Button(duration.title) {
+                    manager.activateCaffeine(duration)
+                }
+            }
+            if isActive {
+                Divider()
+                Button("Turn Off") {
+                    manager.deactivateCaffeine()
+                }
+            }
+        }
+        .accessibilityLabel(isActive ? "Keep Awake active, \(caffeine.badgeText). Click to turn off." : "Keep Awake off. Click to choose duration.")
+        .help(isActive ? "Keep Awake ON (\(caffeine.badgeText)) · Click to turn off" : "Keep Awake · Click to choose duration")
+    }
+
+    private var bluetoothTile: some View {
+        let isEnabled = hardware.isBluetoothPoweredOn
+        let devices = hardware.bluetoothDevices
+        let activeHeadphone = hardware.headphones
+        let title = HardwareStatusLogic.bluetoothTileBadgeText(
+            isBluetoothEnabled: isEnabled,
+            devices: devices,
+            activeHeadphone: activeHeadphone
+        )
+        let icon = HardwareStatusLogic.bluetoothTileSymbol(
+            isBluetoothEnabled: isEnabled,
+            devices: devices,
+            activeHeadphone: activeHeadphone
+        )
+        let activePercent = activeHeadphone?.batteryPercent
+            ?? devices.first(where: { $0.isConnected && $0.battery.badgePercent != nil })?.battery.badgePercent
+        let isConnected = isEnabled && (activeHeadphone != nil || devices.contains(where: { $0.isConnected }))
+
+        let tint: Color = {
+            guard isEnabled else { return NotchColors.statusAlert }
+            if let pct = activePercent {
+                if pct <= HardwareStatusLogic.lowBatteryCriticalThreshold { return NotchColors.statusAlert }
+                if pct <= HardwareStatusLogic.lowBatteryWarningThreshold { return NotchColors.statusWarning }
+                return NotchColors.statusHealthy
+            }
+            return isConnected ? NotchColors.accentPrimary : NotchColors.textSecondary
+        }()
+
+        return stackedQuickTile(
+            title: title,
+            icon: icon,
+            iconColor: tint,
+            titleColor: isConnected || !isEnabled ? tint : NotchColors.textPrimary,
+            monospaced: true,
+            isHighlighted: isConnected,
+            highlightColor: NotchColors.accentPrimary
+        ) {
+            manager.showBluetoothQuickMenu()
+        }
+        .accessibilityLabel("Bluetooth & Battery: \(title). Click to connect or view battery.")
+        .help("Bluetooth Quick Connect & Battery Glance (\(title))")
+    }
+
+    private var mirrorTile: some View {
+        stackedQuickTile(
+            title: "Mirror",
+            icon: "camera.fill",
+            iconColor: NotchColors.accentPrimary
+        ) {
+            manager.openCameraMirror()
+        }
         .accessibilityLabel("Camera Mirror")
         .help("Camera Mirror")
     }
 
-    private func wingTile(
+    private func stackedQuickTile(
         title: String,
         icon: String,
-        color: Color,
+        iconColor: Color,
+        titleColor: Color = NotchColors.textPrimary,
+        monospaced: Bool = false,
+        isHighlighted: Bool = false,
+        highlightColor: Color = NotchColors.focusAccent,
         action: @escaping () -> Void
     ) -> some View {
         Button(action: action) {
-            HStack(spacing: 4) {
-                Image(systemName: icon)
-                    .font(.system(size: 10.5, weight: .semibold))
-                    .foregroundStyle(color)
+            VStack(spacing: 2) {
+                if icon == HardwareStatusLogic.bluetoothSymbolToken {
+                    BluetoothSymbolShape()
+                        .stroke(iconColor, style: StrokeStyle(lineWidth: 1.45, lineCap: .round, lineJoin: .round))
+                        .frame(width: 12, height: 12)
+                } else {
+                    Image(systemName: icon)
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(iconColor)
+                }
                 Text(title)
-                    .font(.system(size: 11, weight: .medium))
+                    .font(.system(size: 10, weight: .semibold, design: monospaced ? .monospaced : .default))
                     .monospacedDigit()
-                    .foregroundStyle(NotchColors.textPrimary)
+                    .foregroundStyle(titleColor)
                     .lineLimit(1)
-                    .minimumScaleFactor(0.82)
+                    .minimumScaleFactor(0.8)
             }
-            .padding(.horizontal, 5)
+            .padding(.horizontal, 4)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(
                 RoundedRectangle(cornerRadius: 10)
-                    .fill(NotchColors.cardSurface)
+                    .fill(isHighlighted ? highlightColor.opacity(0.16) : NotchColors.cardSurface)
                     .overlay(
                         RoundedRectangle(cornerRadius: 10)
-                            .stroke(NotchColors.cardBorder, lineWidth: 1)
+                            .stroke(
+                                isHighlighted ? highlightColor.opacity(0.75) : NotchColors.cardBorder,
+                                lineWidth: 1
+                            )
                     )
             )
         }

@@ -10,6 +10,7 @@ struct NotchCompactView: View {
     @ObservedObject var productivity: ProductivityService
     @ObservedObject var system: SystemMonitorService
     @ObservedObject var ai: AIService
+    @ObservedObject var caffeine: CaffeineService
     let activity: CompactActivity
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -393,6 +394,17 @@ struct NotchCompactView: View {
                     .foregroundStyle(style.color)
                     .fixedSize(horizontal: true, vertical: false)
             }
+        case .caffeine:
+            HStack(spacing: 4) {
+                Image(systemName: "cup.and.saucer.fill")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(NotchColors.focusAccent)
+                Text(caffeine.badgeText)
+                    .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
+                    .monospacedDigit()
+                    .foregroundStyle(NotchColors.focusAccent)
+                    .fixedSize(horizontal: true, vertical: false)
+            }
         }
     }
 
@@ -498,6 +510,16 @@ struct NotchCompactView: View {
                     .foregroundStyle(NotchColors.textPrimary)
                     .lineLimit(1)
             }
+        case .caffeine:
+            HStack(spacing: 6) {
+                Image(systemName: "cup.and.saucer.fill")
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundStyle(NotchColors.focusAccent)
+                Text("Awake")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(NotchColors.textPrimary)
+                    .lineLimit(1)
+            }
         }
     }
 
@@ -594,6 +616,32 @@ struct NotchCompactView: View {
                 .padding(.horizontal, 6)
                 .padding(.vertical, 2)
                 .background(Capsule().fill(style.color.opacity(0.16)))
+        case .caffeine:
+            HStack(spacing: 5) {
+                Text(caffeine.badgeText)
+                    .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
+                    .monospacedDigit()
+                    .foregroundStyle(NotchColors.focusAccent)
+                    .fixedSize(horizontal: true, vertical: false)
+
+                Button("Off") {
+                    manager.deactivateCaffeine()
+                }
+                .buttonStyle(NotchInteractiveButtonStyle(cornerRadius: 5))
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(NotchColors.textPrimary)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2)
+                .accessibilityLabel("Turn off Keep Awake")
+            }
+            .frame(height: 24, alignment: .trailing)
+            .contentShape(Rectangle())
+            .onHover { hovering in
+                manager.setHoveringCompactControls(hovering)
+            }
+            .onDisappear {
+                manager.setHoveringCompactControls(false)
+            }
         }
     }
 

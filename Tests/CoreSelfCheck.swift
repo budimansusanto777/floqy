@@ -21,7 +21,9 @@ enum CoreSelfCheck {
         checkShortcutAndMirrorLogic()
         checkDualSlotCompactLogic()
         checkTerminalSessionLogic()
-        print("CoreSelfCheck: 17/17 checks passed.")
+        checkCaffeineLogic()
+        checkBluetoothGlanceLogic()
+        print("CoreSelfCheck: 19/19 checks passed.")
     }
 
     private static func checkNotchedScreenDetection() {
@@ -1321,6 +1323,197 @@ enum CoreSelfCheck {
                 activeWindowOwners: ["ScreenSharingAgent", "Finder"]
             ),
             "ScreenSharingAgent must trigger quiet mode"
+        )
+    }
+
+    private static func checkCaffeineLogic() {
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        precondition(CaffeineLogic.remainingSeconds(endsAt: nil, now: now) == nil, "Indefinite deadline has no remaining seconds")
+        precondition(!CaffeineLogic.isExpired(endsAt: nil, now: now), "Indefinite deadline never expires")
+
+        let endsIn90s = now.addingTimeInterval(90)
+        precondition(CaffeineLogic.remainingSeconds(endsAt: endsIn90s, now: now) == 90, "Remaining seconds mismatch")
+        precondition(!CaffeineLogic.isExpired(endsAt: endsIn90s, now: now), "Future deadline must not be expired")
+        precondition(CaffeineLogic.isExpired(endsAt: now, now: now), "Equal deadline must count as expired")
+        precondition(CaffeineLogic.isExpired(endsAt: now.addingTimeInterval(-1), now: now), "Past deadline must count as expired")
+
+        precondition(CaffeineLogic.compactBadgeText(isActive: false, duration: .hours1, remainingSeconds: 3600) == "Off", "Inactive badge must be Off")
+        precondition(CaffeineLogic.compactBadgeText(isActive: true, duration: .indefinite, remainingSeconds: nil) == "∞", "Indefinite badge must be ∞")
+        precondition(CaffeineLogic.compactBadgeText(isActive: true, duration: .minutes30, remainingSeconds: 45) == "45s", "Sub-minute badge mismatch")
+        precondition(CaffeineLogic.compactBadgeText(isActive: true, duration: .minutes30, remainingSeconds: 1800) == "30m", "30m badge mismatch")
+        precondition(CaffeineLogic.compactBadgeText(isActive: true, duration: .hours1, remainingSeconds: 3540) == "59m", "59m badge mismatch")
+        precondition(CaffeineLogic.compactBadgeText(isActive: true, duration: .hours1, remainingSeconds: 3600) == "1h", "1h badge mismatch")
+        precondition(CaffeineLogic.compactBadgeText(isActive: true, duration: .hours2, remainingSeconds: 5400) == "1h30m", "1h30m badge mismatch")
+        precondition(CaffeineLogic.compactBadgeText(isActive: true, duration: .hours2, remainingSeconds: 7200) == "2h", "2h badge mismatch")
+
+        precondition(CompactActivity.caffeine.targetTab == .home, "Caffeine targetTab must be .home")
+
+        let caffeineOnly = NotchMode.resolvedCollapsedMode(
+            activeAlert: nil,
+            hasMeetingHeadsUp: false,
+            pomodoroRunning: false,
+            pomodoroPaused: false,
+            showPausedPomodoroInNotch: false,
+            isMusicPlaying: false,
+            isCaffeineActive: true
+        )
+        precondition(caffeineOnly == .compact(.caffeine), "Caffeine alone must show compact caffeine notch")
+
+        let musicAndCaffeine = CompactActivity.activeActivities(
+            hasMeetingHeadsUp: false,
+            pomodoroRunning: false,
+            pomodoroPaused: false,
+            showPausedPomodoroInNotch: false,
+            isMusicPlaying: true,
+            isCaffeineActive: true
+        )
+        let dualMusicCaffeine = CompactActivity.dualSlotLayout(active: musicAndCaffeine)
+        precondition(
+            dualMusicCaffeine?.left == .music && dualMusicCaffeine?.right == .caffeine,
+            "Music + Caffeine dual-slot layout mismatch"
+        )
+
+        let threeWithCaffeine = CompactActivity.activeActivities(
+            hasMeetingHeadsUp: false,
+            pomodoroRunning: true,
+            pomodoroPaused: false,
+            showPausedPomodoroInNotch: false,
+            isMusicPlaying: true,
+            isCaffeineActive: true
+        )
+        let dualThree = CompactActivity.dualSlotLayout(active: threeWithCaffeine)
+        precondition(
+            dualThree?.left == .music && dualThree?.right == .pomodoro && dualThree?.hidden == [.caffeine],
+            "Caffeine must have lowest priority behind Pomodoro and Music"
+        )
+    }
+
+    private static func checkBluetoothGlanceLogic() {
+        precondition(
+            HardwareStatusLogic.classifyBluetoothDeviceKind(name: "Budiman's AirPods Pro", deviceClassMajor: 4, deviceClassMinor: 6) == .airpods,
+            "AirPods classification mismatch"
+        )
+        precondition(
+            HardwareStatusLogic.classifyBluetoothDeviceKind(name: "WH-1000XM5", deviceClassMajor: 4, deviceClassMinor: 6) == .headphones,
+            "Headphones classification mismatch"
+        )
+        precondition(
+            HardwareStatusLogic.classifyBluetoothDeviceKind(name: "JBL Flip", deviceClassMajor: 4, deviceClassMinor: 5) == .speaker,
+            "Speaker classification mismatch"
+        )
+        precondition(
+            HardwareStatusLogic.classifyBluetoothDeviceKind(name: "MX Master 3S", deviceClassMajor: 5, deviceClassMinor: 0x20) == .mouse,
+            "Mouse classification mismatch"
+        )
+        precondition(
+            HardwareStatusLogic.classifyBluetoothDeviceKind(name: "Keychron K2", deviceClassMajor: 5, deviceClassMinor: 0x10) == .keyboard,
+            "Keyboard classification mismatch"
+        )
+
+        let records = [
+            HIDBatteryRecord(
+                product: "AirPods Pro",
+                deviceAddress: "30-82-16-9C-03-96",
+                batteryPercent: nil,
+                leftPercent: 92,
+                rightPercent: 85,
+                casePercent: 64
+            ),
+            HIDBatteryRecord(
+                product: "Magic Mouse",
+                deviceAddress: "AA:BB:CC:DD:EE:FF",
+                batteryPercent: 62,
+                leftPercent: nil,
+                rightPercent: nil,
+                casePercent: nil
+            )
+        ]
+
+        let podsBattery = HardwareStatusLogic.matchHIDBattery(
+            records: records,
+            deviceName: "Work Pods",
+            deviceAddress: "30:82:16:9c:03:96"
+        )
+        precondition(podsBattery.badgePercent == 85, "Badge percent must pick minimum bud charge")
+        precondition(podsBattery.formattedSummary == "L92% · R85% · C64%", "Split AirPods formatting mismatch")
+
+        let mouseBattery = HardwareStatusLogic.matchHIDBattery(
+            records: records,
+            deviceName: "Magic Mouse",
+            deviceAddress: ""
+        )
+        precondition(mouseBattery.badgePercent == 62 && mouseBattery.formattedSummary == "62%", "Single battery formatting mismatch")
+
+        let airpodsDev = BluetoothDeviceStatus(
+            address: "30-82-16-9c-03-96",
+            name: "AirPods Pro",
+            kind: .airpods,
+            isConnected: true,
+            battery: podsBattery
+        )
+        let sonyDev = BluetoothDeviceStatus(
+            address: "11-22-33-44-55-66",
+            name: "WH-1000XM5",
+            kind: .headphones,
+            isConnected: false,
+            battery: .empty
+        )
+        let mouseDev = BluetoothDeviceStatus(
+            address: "aa-bb-cc-dd-ee-ff",
+            name: "Magic Mouse",
+            kind: .mouse,
+            isConnected: true,
+            battery: mouseBattery
+        )
+
+        let sorted = HardwareStatusLogic.sortBluetoothDevices([sonyDev, mouseDev, airpodsDev])
+        precondition(sorted.map(\.name) == ["AirPods Pro", "Magic Mouse", "WH-1000XM5"], "Connected devices must sort first alphabetically")
+
+        precondition(
+            HardwareStatusLogic.bluetoothTileBadgeText(isBluetoothEnabled: false, devices: sorted, activeHeadphone: nil) == "Off",
+            "Disabled BT radio must show Off"
+        )
+        precondition(
+            HardwareStatusLogic.bluetoothTileBadgeText(
+                isBluetoothEnabled: true,
+                devices: sorted,
+                activeHeadphone: HeadphoneStatus(name: "AirPods Pro", batteryPercent: 88, isAirPods: true)
+            ) == "88%",
+            "Active headphone battery should take precedence on BT tile"
+        )
+        precondition(
+            HardwareStatusLogic.bluetoothTileBadgeText(isBluetoothEnabled: true, devices: [mouseDev], activeHeadphone: nil) == "62%",
+            "Connected peripheral battery should surface when no audio headphone is active"
+        )
+        precondition(
+            HardwareStatusLogic.bluetoothTileBadgeText(isBluetoothEnabled: true, devices: [sonyDev], activeHeadphone: nil) == "BT",
+            "All disconnected devices should fall back to BT"
+        )
+        precondition(
+            HardwareStatusLogic.bluetoothTileSymbol(isBluetoothEnabled: false, devices: sorted, activeHeadphone: nil) == HardwareStatusLogic.bluetoothSymbolToken,
+            "Disabled BT radio must use custom Bluetooth rune icon"
+        )
+        precondition(
+            HardwareStatusLogic.bluetoothTileSymbol(isBluetoothEnabled: true, devices: [sonyDev], activeHeadphone: nil) == HardwareStatusLogic.bluetoothSymbolToken,
+            "Disconnected BT tile must use custom Bluetooth rune icon"
+        )
+
+        let chargingMac = BatteryStatus(percentage: 84, isCharging: true, isPluggedIn: true, timeToFullMinutes: 42)
+        precondition(
+            HardwareStatusLogic.formatMacBatteryMenuLine(chargingMac) == "This Mac: 84% · Charging (42m to full)",
+            "Charging Mac battery menu line mismatch"
+        )
+        precondition(
+            HardwareStatusLogic.formatMacBatteryMenuLine(nil) == "This Mac: AC Power",
+            "Desktop Mac fallback menu line mismatch"
+        )
+        precondition(
+            HardwareStatusLogic.formatBluetoothMenuRow(airpodsDev) == "AirPods Pro  (L92% · R85% · C64%)",
+            "Connected Bluetooth menu row formatting mismatch"
+        )
+        precondition(
+            HardwareStatusLogic.formatBluetoothMenuRow(sonyDev) == "WH-1000XM5",
+            "Disconnected Bluetooth menu row must omit empty battery"
         )
     }
 }

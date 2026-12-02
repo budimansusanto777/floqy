@@ -1,10 +1,20 @@
 // Copyright (C) 2026 budimansusanto777
 // SPDX-License-Identifier: GPL-3.0-only
 
+import AppKit
 import CoreAudio
 import Foundation
+import IOBluetooth
 import IOKit
 import IOKit.ps
+
+enum BluetoothToggleOutcome: Equatable {
+    case connected(name: String)
+    case disconnected(name: String)
+    case bluetoothOff
+    case deviceNotFound
+    case failed(name: String)
+}
 
 private let floqyPowerSourceCallback: IOPowerSourceCallbackType = { context in
     guard let context else { return }
@@ -17,8 +27,13 @@ private let floqyPowerSourceCallback: IOPowerSourceCallbackType = { context in
 /// Observes macOS battery power-source callbacks and CoreAudio default headphone route changes with zero idle polling.
 @MainActor
 final class HardwareStatusService: ObservableObject {
+    private static let bluetoothRequestedKey = "floqy.hardware.bluetoothAccessRequested"
+
     @Published private(set) var battery: BatteryStatus?
     @Published private(set) var headphones: HeadphoneStatus?
+    @Published private(set) var isBluetoothPoweredOn: Bool = true
+    @Published private(set) var bluetoothDevices: [BluetoothDeviceStatus] = []
+    @Published private(set) var busyBluetoothAddress: String?
 
     var onChargingConnected: ((BatteryStatus) -> Void)?
     var onHeadphonesConnected: ((HeadphoneStatus) -> Void)?
@@ -90,6 +105,10 @@ final class HardwareStatusService: ObservableObject {
         registerPowerSourceObserver()
         registerAudioOutputObserver()
         syncHeadphoneBatteryTimer()
+
+        if UserDefaults.standard.bool(forKey: Self.bluetoothRequestedKey) {
+            refreshBluetoothDevices(markRequested: false)
+        }
     }
 
     func stop() {
@@ -213,6 +232,82 @@ final class HardwareStatusService: ObservableObject {
         }
 
         syncHeadphoneBatteryTimer()
+        if UserDefaults.standard.bool(forKey: Self.bluetoothRequestedKey) {
+            refreshBluetoothDevices(markRequested: false)
+        }
+    }
+
+    func refreshBluetoothIfAuthorized() {
+        guard UserDefaults.standard.bool(forKey: Self.bluetoothRequestedKey) else { return }
+        refreshBluetoothDevices(markRequested: false)
+    }
+
+    func refreshBluetoothDevices(markRequested: Bool = true) {
+        if markRequested {
+            UserDefaults.standard.set(true, forKey: Self.bluetoothRequestedKey)
+        }
+        let snapshot = Self.readBluetoothSnapshot()
+        isBluetoothPoweredOn = snapshot.isPoweredOn
+        bluetoothDevices = snapshot.devices
+        if let latestBattery = Self.readBatteryStatus() {
+            battery = latestBattery
+        }
+    }
+
+    func toggleBluetoothConnection(
+        address: String,
+        completion: @escaping @MainActor (BluetoothToggleOutcome) -> Void
+    ) {
+        UserDefaults.standard.set(true, forKey: Self.bluetoothRequestedKey)
+        refreshBluetoothDevices(markRequested: false)
+
+        guard isBluetoothPoweredOn else {
+            completion(.bluetoothOff)
+            return
+        }
+        guard let target = bluetoothDevices.first(where: {
+            HardwareStatusLogic.normalizedBluetoothAddress($0.address) == HardwareStatusLogic.normalizedBluetoothAddress(address)
+        }) else {
+            completion(.deviceNotFound)
+            return
+        }
+
+        let targetName = target.name
+        let shouldDisconnect = target.isConnected
+        let rawAddress = target.address
+        busyBluetoothAddress = rawAddress
+
+        // IOBluetooth connection calls block synchronously, so run them off the main thread.
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let status: IOReturn
+            if let device = IOBluetoothDevice(addressString: rawAddress) {
+                status = shouldDisconnect
+                    ? device.closeConnection()
+                    : device.openConnection(nil, withPageTimeout: 8000, authenticationRequired: false)
+            } else {
+                status = kIOReturnNotFound
+            }
+
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.busyBluetoothAddress = nil
+                self.refreshBluetoothDevices(markRequested: false)
+                self.handleAudioOutputChange()
+                if status == kIOReturnSuccess {
+                    completion(shouldDisconnect ? .disconnected(name: targetName) : .connected(name: targetName))
+                } else if status == kIOReturnNotFound {
+                    completion(.deviceNotFound)
+                } else {
+                    completion(.failed(name: targetName))
+                }
+            }
+        }
+    }
+
+    func openBluetoothSettings() {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.BluetoothSettings") {
+            NSWorkspace.shared.open(url)
+        }
     }
 
     private func syncHeadphoneBatteryTimer() {
@@ -356,39 +451,98 @@ final class HardwareStatusService: ObservableObject {
         return status == noErr && sourceCode == 0x6864_706E
     }
 
-    private static func readBluetoothBatteryPercent(matchingName deviceName: String) -> Int? {
+    private static func readBluetoothSnapshot() -> (isPoweredOn: Bool, devices: [BluetoothDeviceStatus]) {
+        let powerState = IOBluetoothHostController.default()?.powerState
+        let isPoweredOn = powerState == kBluetoothHCIPowerStateON
+        let records = readAllHIDBatteryRecords()
+        let paired = (IOBluetoothDevice.pairedDevices() as? [IOBluetoothDevice]) ?? []
+
+        let devices = paired.compactMap { device -> BluetoothDeviceStatus? in
+            let address = device.addressString?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let rawName = device.name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let name = rawName.isEmpty ? address : rawName
+            guard !name.isEmpty else { return nil }
+
+            let kind = HardwareStatusLogic.classifyBluetoothDeviceKind(
+                name: name,
+                deviceClassMajor: UInt32(device.deviceClassMajor),
+                deviceClassMinor: UInt32(device.deviceClassMinor)
+            )
+            let isConnected = isPoweredOn && device.isConnected()
+            let battery = isConnected
+                ? HardwareStatusLogic.matchHIDBattery(records: records, deviceName: name, deviceAddress: address)
+                : .empty
+
+            return BluetoothDeviceStatus(
+                address: address,
+                name: name,
+                kind: kind,
+                isConnected: isConnected,
+                battery: battery
+            )
+        }
+        return (isPoweredOn, HardwareStatusLogic.sortBluetoothDevices(devices))
+    }
+
+    private static func readAllHIDBatteryRecords() -> [HIDBatteryRecord] {
         guard let matching = IOServiceMatching("AppleDeviceManagementHIDEventService") else {
-            return nil
+            return []
         }
         var iterator: io_iterator_t = 0
         guard IOServiceGetMatchingServices(kIOMainPortDefault, matching, &iterator) == KERN_SUCCESS else {
-            return nil
+            return []
         }
         defer { IOObjectRelease(iterator) }
 
-        let targetLower = deviceName.lowercased()
-        var fallbackPercent: Int?
-
+        var records: [HIDBatteryRecord] = []
         while case let entry = IOIteratorNext(iterator), entry != 0 {
             defer { IOObjectRelease(entry) }
             var propsRef: Unmanaged<CFMutableDictionary>?
             guard IORegistryEntryCreateCFProperties(entry, &propsRef, kCFAllocatorDefault, 0) == KERN_SUCCESS,
-                  let props = propsRef?.takeRetainedValue() as? [String: Any],
-                  let percent = props["BatteryPercent"] as? Int else {
+                  let props = propsRef?.takeRetainedValue() as? [String: Any] else {
                 continue
             }
 
-            let product = (props["Product"] as? String ?? "").lowercased()
-            if !product.isEmpty && (targetLower.contains(product) || product.contains(targetLower)) {
-                return min(100, max(0, percent))
+            let primary = (props["BatteryPercent"] as? Int) ?? (props["BatteryPercentSingle"] as? Int)
+            let left = props["BatteryPercentLeft"] as? Int
+            let right = props["BatteryPercentRight"] as? Int
+            let casePct = props["BatteryPercentCase"] as? Int
+            guard primary != nil || left != nil || right != nil || casePct != nil else {
+                continue
             }
-            if HardwareStatusLogic.isAirPodsName(targetLower) && HardwareStatusLogic.isAirPodsName(product) {
-                return min(100, max(0, percent))
-            }
-            if fallbackPercent == nil && (product.contains("pod") || product.contains("beats") || product.contains("head")) {
-                fallbackPercent = min(100, max(0, percent))
+
+            let product = props["Product"] as? String ?? ""
+            let address = (props["DeviceAddress"] as? String) ?? (props["SerialNumber"] as? String) ?? ""
+            records.append(
+                HIDBatteryRecord(
+                    product: product,
+                    deviceAddress: address,
+                    batteryPercent: primary,
+                    leftPercent: left,
+                    rightPercent: right,
+                    casePercent: casePct
+                )
+            )
+        }
+        return records
+    }
+
+    private static func readBluetoothBatteryPercent(matchingName deviceName: String) -> Int? {
+        let records = readAllHIDBatteryRecords()
+        if let matched = HardwareStatusLogic.matchHIDBattery(
+            records: records,
+            deviceName: deviceName,
+            deviceAddress: ""
+        ).badgePercent {
+            return matched
+        }
+        for record in records {
+            let product = record.product.lowercased()
+            if product.contains("pod") || product.contains("beats") || product.contains("head"),
+               let pct = record.batteryPercent {
+                return min(100, max(0, pct))
             }
         }
-        return fallbackPercent
+        return nil
     }
 }
