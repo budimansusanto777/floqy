@@ -72,9 +72,9 @@ cat > "${CONTENTS_DIR}/Info.plist" <<EOF
     <key>CFBundleIconFile</key>
     <string>AppIcon</string>
     <key>CFBundleShortVersionString</key>
-    <string>1.5.5</string>
+    <string>1.6.0</string>
     <key>CFBundleVersion</key>
-    <string>14</string>
+    <string>15</string>
     <key>NSHumanReadableCopyright</key>
     <string>Copyright © 2026 budimansusanto777. Licensed under GPL-3.0-only.</string>
     <key>LSMinimumSystemVersion</key>
